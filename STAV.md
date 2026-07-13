@@ -99,12 +99,35 @@ Obojí hlídá regresní test. Přesná čísla se doladí až v God View, na ž
   kreslení prstem, vyblednutí čar, inkoust.
 - `Screens/GodViewScreen.swift` — celý stůl na jedné obrazovce + tlačítko na novou arénu.
 
+## Build — připraveno, čeká na Apple
+
+Repo je založené (`git`), první commit hotový. Xcode projekt **není v repu** —
+generuje ho XcodeGen z `project.yml` až na Codemagicu (`.pbxproj` se bez Macu
+udržovat nedá). `.gitattributes` drží shell skripty na LF, jinak by `bash`
+na macOS spadl na `$'\r'`.
+
+Bundle ID: `com.jirifilipec.arena`
+
+**Než půjde první build, musí se ručně udělat:**
+1. Push repa na GitHub.
+2. developer.apple.com → App ID `com.jirifilipec.arena`.
+3. → App Store distribution provisioning profile pro to App ID, stáhnout.
+4. App Store Connect → nová aplikace s tím bundle ID.
+5. Codemagic → přidat repo → **nová env group `arena`** s proměnnou
+   `ARENA_PROVISIONING_PROFILE` = base64 toho profilu.
+   (Base64 na Windows: `certutil -encode profil.mobileprovision out.txt`,
+   pak z výstupu smazat hlavičku a patičku.)
+
+Proč vlastní proměnná a ne `PROVISIONING_PROFILE`: ta je v groupě `app-store`
+obsazená profilem **Mnemo**. Kdyby ji Aréna použila, podepsala by se cizím
+profilem. Certifikát (`CM_CERTIFICATE`) sdílený být může — je per-team.
+
 ## Další na řadě
 
-1. **Xcode projekt** (XcodeGen `project.yml`) + první build na Codemagicu → God View
-   na telefonu. Do té doby je iOS vrstva nepřeložená, tedy neověřená.
-2. Doladit čísla fyziky na živé hře v God View (rychlost, inkoust, životnost čar).
-3. Úvodní obrazovky: potvrzení modelu → počet hráčů → rozložení → párování.
+1. První build na Codemagicu → God View na telefonu. **Do té doby je iOS vrstva
+   nepřeložená, a tedy neověřená** — očekávej pár překlepů při prvním překladu.
+2. Doladit čísla fyziky na živé hře (rychlost, inkoust, životnost čar).
+3. Úvodní obrazovky: počet hráčů → rozložení → párování.
 4. Teprve pak síť: MultipeerConnectivity, host jako autorita.
 
 ## Otevřené
