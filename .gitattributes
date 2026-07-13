@@ -1,0 +1,6 @@
+# Vyvíjí se na Windows, buildí na macOS. Bez tohohle by git uložil shell skripty
+# s CRLF a bash na Codemagicu by spadl na `$'\r': command not found` — chyba,
+# která vypadá jako cokoli jiného než konce řádků.
+*.sh   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
