@@ -1,0 +1,34 @@
+workflows:
+  ios-testflight:
+    name: Arena TestFlight
+    max_build_duration: 60
+    environment:
+      groups:
+        - app-store          # CM_CERTIFICATE, CM_CERTIFICATE_PASSWORD, PROVISIONING_PROFILE,
+                             # APP_STORE_CONNECT_* — sdílené s Mnemo, kromě profilu
+      xcode: latest
+
+    scripts:
+      # Jádro hry je čistý Swift a testy běží i mimo iOS. Když spadnou, nemá cenu
+      # utrácet dalších deset minut za archivaci.
+      - name: Test ArenaCore
+        script: |
+          swift test
+
+      - name: Set up signing
+        script: |
+          bash sign.sh
+
+      - name: Build IPA
+        script: |
+          bash build.sh
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+
+    publishing:
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        submit_to_testflight: true

@@ -1,0 +1,78 @@
+# Xcode projekt se negeneruje ručně — vyrábí ho XcodeGen z tohohle souboru.
+# Důvod: .pbxproj je nečitelný a bez Macu se nedá rozumně upravovat.
+# Codemagic si XcodeGen nainstaluje a projekt vygeneruje před buildem (build.sh).
+
+name: Arena
+
+options:
+  bundleIdPrefix: com.jirifilipec
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+packages:
+  ArenaCore:
+    path: .
+
+targets:
+  Arena:
+    type: application
+    platform: iOS
+
+    sources:
+      - path: ArenaApp
+
+    dependencies:
+      - package: ArenaCore
+        product: ArenaCore
+
+    settings:
+      base:
+        # PRODUCT_NAME schválně bez diakritiky — jde do názvu souborů a cest
+        # při archivaci. Hráč vidí CFBundleDisplayName ("Aréna") níž.
+        PRODUCT_BUNDLE_IDENTIFIER: com.jirifilipec.arena
+        PRODUCT_NAME: Arena
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        DEVELOPMENT_TEAM: 4SK4LT94PV
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"          # jen iPhone
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+    info:
+      path: ArenaApp/Info.plist
+      properties:
+        CFBundleDisplayName: Aréna
+        UILaunchScreen:
+          UIColorName: ""
+
+        # Aplikace je zamčená na výšku schválně. Telefon si hráč natočí podle
+        # rozložení na stole a scéna se otočí sama (Seat.bodyRotation).
+        # Kdyby se do toho pletla ještě autorotace iOS, rozjelo by se to.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+
+        # Potřeba pro MultipeerConnectivity — telefony se hledají po lokální síti
+        # a přes peer-to-peer Wi-Fi. Bez těchhle klíčů iOS spojení tiše zabije.
+        NSLocalNetworkUsageDescription: >-
+          Aréna hledá telefony ve tvém okolí, aby se mohly spojit do jedné hry.
+          Nic se neposílá na internet.
+        NSBonjourServices:
+          - _arena._tcp
+          - _arena._udp
+
+# Scheme musí být definované explicitně — XcodeGen ho sám od sebe nevyrobí
+# a `xcodebuild -scheme Arena` by na Codemagicu spadl.
+schemes:
+  Arena:
+    build:
+      targets:
+        Arena: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,287 @@
+import XCTest
+@testable import ArenaCore
+
+final class PhoneModelTests: XCTestCase {
+
+    /// Aktivní plocha se dopočítává z pixelů a PPI. Když tenhle test spadne,
+    /// je špatně katalog — a kulička bude na spáře skákat.
+    func testScreenSizeIsDerivedFromPixelsAndPPI() throws {
+        let pro = try XCTUnwrap(PhoneCatalog.model(identifier: "iPhone16,1"))  // 15 Pro
+        XCTAssertEqual(pro.screenSize.x, 65.1, accuracy: 0.3)
+        XCTAssertEqual(pro.screenSize.y, 141.1, accuracy: 0.3)
+    }
+
+    /// Moderní iPhone má rámeček kolem dokola skoro stejný.
+    func testModernBezelIsSymmetric() throws {
+        let pro = try XCTUnwrap(PhoneCatalog.model(identifier: "iPhone16,1"))
+        XCTAssertEqual(pro.bezelHorizontal, pro.bezelVertical, accuracy: 0.3)
+        XCTAssertEqual(pro.bezelHorizontal, 2.75, accuracy: 0.5)
+    }
+
+    /// Telefon s home buttonem má nahoře a dole obří rámeček. Není to chyba
+    /// katalogu — hra s tím musí počítat (velká mrtvá zóna).
+    func testHomeButtonPhoneHasHugeVerticalBezel() throws {
+        let se = try XCTUnwrap(PhoneCatalog.model(identifier: "iPhone14,6"))  // SE 3
+        XCTAssertGreaterThan(se.bezelVertical, 15)
+        XCTAssertLessThan(se.bezelHorizontal, 6)
+    }
+
+    func testFallbackProducesPlayableModelForUnknownPhone() {
+        let unknown = PhoneCatalog.fallback(identifier: "iPhone99,9",
+                                            pointSize: Vec2(393, 852),
+                                            scale: 3)
+        XCTAssertGreaterThan(unknown.screenSize.x, 50)
+        XCTAssertGreaterThan(unknown.bezelHorizontal, 0)
+        XCTAssertEqual(unknown.confidence, .estimated)
+    }
+}
+
+final class SeatTests: XCTestCase {
+
+    private func phone() -> PhoneModel {
+        PhoneCatalog.model(identifier: "iPhone16,1")!
+    }
+
+    /// Převod tam a zpět musí vrátit ten samý bod. Kdyby ne, čáry nakreslené
+    /// prstem by se ve světě objevily jinde, než je hráč nakreslil.
+    func testWorldScreenRoundTrip() {
+        let seat = Seat(index: 0, phone: phone(),
+                        center: Vec2(120, -40),
+                        bodyRotation: .pi / 2,
+                        seatDirection: Vec2(0, -1))
+
+        for point in [Vec2(120, -40), Vec2(100, 0), Vec2(155, -70)] {
+            let there = seat.worldToScreen(point)
+            let back = seat.screenToWorld(there)
+            XCTAssertEqual(back.x, point.x, accuracy: 0.001)
+            XCTAssertEqual(back.y, point.y, accuracy: 0.001)
+        }
+    }
+
+    /// Střed displeje ve světě musí padnout přesně doprostřed obrazovky.
+    func testCenterMapsToScreenCenter() {
+        let model = phone()
+        let seat = Seat(index: 0, phone: model, center: Vec2(-30, 55),
+                        bodyRotation: 0, seatDirection: Vec2(0, -1))
+
+        let screen = seat.worldToScreen(seat.center)
+        XCTAssertEqual(screen.x, model.pointSize.x / 2, accuracy: 0.001)
+        XCTAssertEqual(screen.y, model.pointSize.y / 2, accuracy: 0.001)
+    }
+}
+
+final class TableLayoutTests: XCTestCase {
+
+    private func phones(_ count: Int) -> [PhoneModel] {
+        Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: count)
+    }
+
+    /// Souboj: telefony se musí dotýkat těly, jinak kulička propadne stolem.
+    func testDuelPhonesTouch() {
+        let table = TableBuilder.build(layout: .duel, phones: phones(2))
+        let south = table.seats[0].bodyRect
+        let north = table.seats[1].bodyRect
+
+        XCTAssertEqual(south.maxY, north.minY, accuracy: 0.001)
+    }
+
+    /// Jádro férovosti větrníku: otočením stolu o 90° přejde každý hráč
+    /// přesně na místo následujícího. Když tenhle test spadne, hra přestala
+    /// být spravedlivá.
+    func testPinwheelHasFourfoldRotationalSymmetry() {
+        let table = TableBuilder.build(layout: .pinwheel, phones: phones(4))
+
+        for index in 0..<4 {
+            let current = table.seats[index].center
+            let next = table.seats[(index + 1) % 4].center
+
+            // Otočení o −90°: (x, y) → (y, −x)
+            let rotated = Vec2(current.y, -current.x)
+
+            XCTAssertEqual(rotated.x, next.x, accuracy: 0.001)
+            XCTAssertEqual(rotated.y, next.y, accuracy: 0.001)
+        }
+    }
+
+    /// Uprostřed větrníku zbývá čtvercová díra — z té se stane ostrov.
+    func testPinwheelIslandIsCenteredSquare() throws {
+        let model = PhoneCatalog.model(identifier: "iPhone16,1")!
+        let table = TableBuilder.build(layout: .pinwheel, phones: phones(4))
+        let island = try XCTUnwrap(table.island)
+
+        let expectedSide = model.bodySize.y - model.bodySize.x  // ≈ 76 mm
+        XCTAssertEqual(island.width, expectedSide, accuracy: 0.001)
+        XCTAssertEqual(island.height, expectedSide, accuracy: 0.001)
+        XCTAssertEqual(island.center.x, 0, accuracy: 0.001)
+        XCTAssertEqual(island.center.y, 0, accuracy: 0.001)
+    }
+
+    /// Kříž díru nemá — je to souvislý obdélník.
+    func testCrossHasNoIsland() {
+        let table = TableBuilder.build(layout: .cross, phones: phones(4))
+        XCTAssertNil(table.island)
+    }
+}
+
+final class StrokeTests: XCTestCase {
+
+    /// Rovný tah = odraz. Zahnutý = svod. Hra to musí poznat sama z tvaru,
+    /// bez přepínače.
+    func testStraightStrokeIsBounce() {
+        let points = (0...10).map { Vec2(Double($0) * 5, Double($0) * 5) }
+        XCTAssertEqual(StrokeRules.classify(points: points), .bounce)
+    }
+
+    func testCurvedStrokeIsRail() {
+        // Půlkruh — přesně to "U" z návrhu.
+        let points = (0...20).map { step -> Vec2 in
+            let angle = Double.pi * Double(step) / 20
+            return Vec2(cos(angle) * 30, -sin(angle) * 30)
+        }
+        XCTAssertEqual(StrokeRules.classify(points: points), .rail)
+    }
+
+    /// Roztřesený prst vyrobí desítky bodů. Zjednodušení je srazí na pár,
+    /// aniž by se tvar ztratil.
+    func testSimplifyCollapsesStraightLine() {
+        let points = (0...50).map { Vec2(Double($0), 0) }
+        let simplified = StrokeRules.simplify(points)
+        XCTAssertEqual(simplified.count, 2)
+    }
+
+    func testSimplifyKeepsCurveShape() {
+        let points = (0...40).map { step -> Vec2 in
+            let angle = Double.pi * Double(step) / 40
+            return Vec2(cos(angle) * 40, sin(angle) * 40)
+        }
+        let simplified = StrokeRules.simplify(points)
+        XCTAssertGreaterThan(simplified.count, 4)
+        XCTAssertLessThan(simplified.count, points.count)
+        XCTAssertEqual(StrokeRules.classify(points: simplified), .rail)
+    }
+
+    func testInkRefillsSlowly() {
+        var tank = InkTank(amount: 0)
+        tank.refill(dt: 10)
+        XCTAssertEqual(tank.amount, 35, accuracy: 0.001)
+        XCTAssertFalse(tank.spend(100))
+        XCTAssertTrue(tank.spend(30))
+    }
+}
+
+final class SimulationTests: XCTestCase {
+
+    private func makeGame() -> (Simulation, GameState) {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        let geometry = ArenaBuilder.build(table: table, seed: 42)
+
+        let ball = Ball(position: table.bounds.center,
+                        velocity: Vec2(ArenaRules.launchSpeed, 0))
+        return (Simulation(geometry: geometry), GameState(ball: ball, playerCount: 2))
+    }
+
+    /// Aréna se ze stejného seedu musí postavit úplně stejně na každém telefonu.
+    /// Jinak by každý viděl jinou zeď a hra by se rozpadla.
+    func testGeometryIsDeterministicForSameSeed() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+
+        let a = ArenaBuilder.build(table: table, seed: 12345)
+        let b = ArenaBuilder.build(table: table, seed: 12345)
+        let different = ArenaBuilder.build(table: table, seed: 999)
+
+        XCTAssertEqual(a.walls, b.walls)
+        XCTAssertNotEqual(a.walls, different.walls)
+    }
+
+    /// Každý hráč má právě jednu branku a všechny jsou stejně široké —
+    /// i kdyby měl někdo mnohem větší telefon.
+    func testEveryPlayerHasOneGoalOfEqualWidth() {
+        let (simulation, _) = makeGame()
+        XCTAssertEqual(simulation.geometry.goals.count, 2)
+
+        for goal in simulation.geometry.goals {
+            XCTAssertEqual(goal.mouth.length, ArenaRules.goalWidth, accuracy: 0.001)
+        }
+    }
+
+    /// Nejdůležitější test celé fyziky: kulička nesmí propadnout zdí.
+    /// Necháme ji sto vteřin lítat a hlídáme, že zůstala v hřišti.
+    func testBallNeverEscapesArena() {
+        var (simulation, state) = makeGame()
+        let arena = simulation.geometry.bounds.inset(by: -30)  // trocha tolerance
+
+        for _ in 0..<6000 {   // 100 s při 60 Hz
+            let events = simulation.step(&state, dt: 1.0 / 60)
+
+            if events.contains(where: { if case .goal = $0 { return true }; return false }) {
+                // Gól je legitimní konec — kulička odešla brankou, ne zdí.
+                return
+            }
+            XCTAssertTrue(arena.contains(state.ball.position),
+                          "Kulička utekla z arény na \(state.ball.position)")
+        }
+    }
+
+    /// U branky musí čas zpomalit, aby měl hráč šanci zareagovat.
+    func testTimeSlowsDownNearGoal() {
+        let (simulation, _) = makeGame()
+        let goal = simulation.geometry.goals[0]
+
+        let near = Ball(position: goal.center - goal.outward * 5, velocity: .zero)
+        XCTAssertLessThan(simulation.timeScale(for: near), 0.5)
+    }
+
+    /// Regrese: uprostřed hřiště musí čas běžet **naplno**.
+    ///
+    /// Původně měl dosah zpomalení pevných 95 mm — jenže duelová aréna je celá
+    /// vysoká jen ~136 mm, takže zóna pokryla i její střed a hra běžela
+    /// v trvalém slow-motion. Dosah se teď odvozuje z velikosti arény.
+    func testTimeRunsFullSpeedAtCenterOfEveryLayout() {
+        let phone = PhoneCatalog.model(identifier: "iPhone16,1")!
+
+        for layout in TableLayout.allCases {
+            let count = layout.playerRange.lowerBound
+            let table = TableBuilder.build(layout: layout,
+                                           phones: Array(repeating: phone, count: count))
+            let simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 7))
+
+            let center = Ball(position: table.bounds.center, velocity: .zero)
+            XCTAssertEqual(simulation.timeScale(for: center), 1.0, accuracy: 0.001,
+                           "V rozložení \(layout) běží střed hřiště ve zpomalení")
+        }
+    }
+
+    /// Kulička musí být pomalejší než aréna je malá. Přelet duelového hřiště
+    /// nesmí trvat míň než zhruba třetinu sekundy, jinak hráč nestihne kreslit.
+    func testBallCrossesArenaSlowlyEnoughToReactTo() {
+        let (simulation, _) = makeGame()
+        let height = simulation.geometry.bounds.height
+        let crossingTime = height / ArenaRules.launchSpeed
+
+        XCTAssertGreaterThan(crossingTime, 0.35,
+                             "Kulička přeletí arénu za \(crossingTime) s — nikdo nestihne zareagovat")
+    }
+
+    /// Svod má kuličku zrychlit — je to útočný nástroj.
+    func testRailBoostsTheBall() {
+        var (simulation, state) = makeGame()
+
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(300, 0))
+        let speedBefore = state.ball.speed
+
+        // Svod postavíme kuličce přímo do cesty.
+        let hitPoint = state.ball.position + Vec2(6, 0)
+        state.strokes = [Stroke(id: 1, ownerIndex: 0, kind: .rail,
+                                points: [hitPoint + Vec2(0, -25), hitPoint + Vec2(0, 25)],
+                                bornAt: 0, lifetime: 10)]
+
+        for _ in 0..<10 {
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+
+        XCTAssertGreaterThan(state.ball.speed, speedBefore)
+    }
+}

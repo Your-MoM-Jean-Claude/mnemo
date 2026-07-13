@@ -1,0 +1,10 @@
+# Xcode projekt se generuje z project.yml (XcodeGen) — v repu nemá co dělat.
+*.xcodeproj/
+*.xcworkspace/
+
+.build/
+.swiftpm/
+DerivedData/
+build/
+
+.DS_Store

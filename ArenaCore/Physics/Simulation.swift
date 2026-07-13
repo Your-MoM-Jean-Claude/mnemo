@@ -1,0 +1,205 @@
+import Foundation
+
+public struct Ball: Equatable, Codable, Sendable {
+    public var position: Vec2
+    public var velocity: Vec2
+    public var radius: Double
+
+    public init(position: Vec2, velocity: Vec2, radius: Double = ArenaRules.ballRadius) {
+        self.position = position
+        self.velocity = velocity
+        self.radius = radius
+    }
+
+    public var speed: Double { velocity.length }
+}
+
+/// Co se během kroku simulace stalo. Renderer z toho dělá zvuk, otřes a jiskry;
+/// pravidla z toho počítají skóre.
+public enum GameEvent: Equatable, Sendable {
+    case bouncedOffWall(at: Vec2, speed: Double)
+    case bouncedOffStroke(at: Vec2, strokeID: UInt64)
+    case railed(at: Vec2, strokeID: UInt64)
+    case goal(ownerIndex: Int)
+}
+
+/// Celý stav hry v jednom balíčku. Vlastní ho host; klientům se posílá
+/// jako snímek a oni ho jen vykreslují.
+public struct GameState: Equatable, Sendable {
+    public var time: Double = 0
+    public var ball: Ball
+    public var strokes: [Stroke] = []
+    public var ink: [InkTank]
+    public var lives: [Int]
+
+    /// Kolik hráčů je pořád ve hře.
+    public var alivePlayers: [Int] {
+        lives.indices.filter { lives[$0] > 0 }
+    }
+
+    public init(ball: Ball, playerCount: Int, livesEach: Int = 3) {
+        self.ball = ball
+        self.ink = Array(repeating: InkTank(), count: playerCount)
+        self.lives = Array(repeating: livesEach, count: playerCount)
+    }
+}
+
+/// Fyzika a pravidla. Deterministické: ze stejného stavu a stejného `dt`
+/// vyjde vždycky totéž — jinak by se hostovi a klientům rozešla simulace.
+public struct Simulation {
+
+    public let geometry: ArenaGeometry
+
+    public init(geometry: ArenaGeometry) {
+        self.geometry = geometry
+    }
+
+    /// Jak blízko je kulička nejbližší brance, přepočteno na běh času.
+    ///
+    /// Když se blíží k brance, čas se zpomalí, aby hráč stihl zareagovat
+    /// a nakreslit obranu. Ve zbytku pole běží hra naplno.
+    public func timeScale(for ball: Ball) -> Double {
+        let radius = geometry.slowMotionRadius
+        guard radius > 0 else { return 1 }
+
+        let nearest = geometry.goals
+            .map { $0.center.distance(to: ball.position) }
+            .min() ?? .infinity
+
+        guard nearest < radius else { return 1 }
+
+        let t = nearest / radius       // 0 = v brance, 1 = na hranici dosahu
+        return ArenaRules.slowMotionScale
+            + (1 - ArenaRules.slowMotionScale) * smoothstep(t)
+    }
+
+    /// Posune hru o `dt` sekund reálného času.
+    @discardableResult
+    public mutating func step(_ state: inout GameState, dt: Double) -> [GameEvent] {
+        var events: [GameEvent] = []
+
+        let scaled = dt * timeScale(for: state.ball)
+        state.time += scaled
+
+        for index in state.ink.indices {
+            state.ink[index].refill(dt: scaled)
+        }
+        state.strokes.removeAll { !$0.isAlive(at: state.time) }
+
+        // Krok se dělí tak, aby se kulička nikdy neposunula o víc než o svůj
+        // poloměr. Jinak by při vysoké rychlosti proletěla zdí, aniž by se jí dotkla.
+        let travel = state.ball.speed * scaled
+        let substeps = max(1, Int((travel / (state.ball.radius * 0.8)).rounded(.up)))
+        let subDt = scaled / Double(substeps)
+
+        for _ in 0..<substeps {
+            state.ball.position += state.ball.velocity * subDt
+
+            if let goal = goalCrossed(by: state.ball) {
+                events.append(.goal(ownerIndex: goal.ownerIndex))
+                return events
+            }
+
+            resolveCollisions(&state, events: &events)
+        }
+
+        clampSpeed(&state.ball, to: ArenaRules.maxSpeed)
+        return events
+    }
+
+    // MARK: - Gól
+
+    /// Kulička dala gól, když se dostala za ústí branky.
+    private func goalCrossed(by ball: Ball) -> Goal? {
+        geometry.goals.first { goal in
+            let toBall = ball.position - goal.center
+            // Je za čárou branky…
+            guard toBall.dot(goal.outward) > 0 else { return false }
+            // …a zároveň v jejím rozpětí, ne někde v rohu vedle.
+            let along = goal.outward.perpendicular
+            return abs(toBall.dot(along)) < ArenaRules.goalWidth / 2 + ball.radius
+        }
+    }
+
+    // MARK: - Kolize
+
+    private func resolveCollisions(_ state: inout GameState, events: inout [GameEvent]) {
+        // Nejdřív pevná geometrie…
+        for segment in geometry.allStaticSegments {
+            guard let hit = contact(ball: state.ball, segment: segment) else { continue }
+
+            push(&state.ball, outOf: hit)
+            state.ball.velocity = state.ball.velocity
+                .reflected(normal: hit.normal) * ArenaRules.wallRestitution
+
+            events.append(.bouncedOffWall(at: hit.point, speed: state.ball.speed))
+        }
+
+        // …a pak hráčovy čáry.
+        for stroke in state.strokes {
+            for segment in stroke.segments {
+                guard let hit = contact(ball: state.ball, segment: segment) else { continue }
+
+                push(&state.ball, outOf: hit)
+
+                switch stroke.kind {
+                case .bounce:
+                    state.ball.velocity = state.ball.velocity
+                        .reflected(normal: hit.normal) * StrokeRules.bounceRestitution
+                    events.append(.bouncedOffStroke(at: hit.point, strokeID: stroke.id))
+
+                case .rail:
+                    // Svod kuličku neodrazí — svede ji podél sebe a přidá rychlost.
+                    // Odtud pochází to "sklouzne, nabere rychlost a odletí".
+                    let along = segment.direction
+                    let heading = state.ball.velocity.dot(along) >= 0 ? along : -along
+                    let boosted = state.ball.speed * StrokeRules.railBoost
+
+                    state.ball.velocity = heading * min(boosted, StrokeRules.railMaxSpeed)
+                    events.append(.railed(at: hit.point, strokeID: stroke.id))
+                }
+            }
+        }
+    }
+
+    private struct Contact {
+        let point: Vec2
+        let normal: Vec2
+        let penetration: Double
+    }
+
+    /// Dotyk kuličky s úsečkou. Normála vždycky míří od úsečky ke kuličce,
+    /// takže se kulička odrazí na tu stranu, ze které přiletěla.
+    private func contact(ball: Ball, segment: Segment) -> Contact? {
+        let closest = segment.closestPoint(to: ball.position)
+        let offset = ball.position - closest
+        let distance = offset.length
+
+        guard distance < ball.radius else { return nil }
+
+        // Kulička trefila úsečku přesně nastojato — normálu si vezmeme z úsečky,
+        // jinak bychom dělili nulou.
+        let normal = distance > 1e-6 ? offset / distance : segment.normal
+
+        return Contact(point: closest,
+                       normal: normal,
+                       penetration: ball.radius - distance)
+    }
+
+    /// Vystrčí kuličku z tělesa, do kterého zajela. Bez tohohle by se v něm
+    /// zasekla a odrážela se donekonečna.
+    private func push(_ ball: inout Ball, outOf hit: Contact) {
+        ball.position += hit.normal * (hit.penetration + 0.01)
+    }
+
+    private func clampSpeed(_ ball: inout Ball, to limit: Double) {
+        if ball.speed > limit {
+            ball.velocity = ball.velocity.normalized * limit
+        }
+    }
+
+    private func smoothstep(_ t: Double) -> Double {
+        let x = max(0, min(1, t))
+        return x * x * (3 - 2 * x)
+    }
+}

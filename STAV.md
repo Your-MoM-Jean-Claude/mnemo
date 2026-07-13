@@ -1,0 +1,124 @@
+# Aréna — stav projektu
+
+*(pracovní název, jméno hry vymyslíme později)*
+
+Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
+branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
+
+**Poslední aktualizace: 2026-07-13 — den 1. Jádro hry hotové, ověřené testy.**
+
+---
+
+## Rozhodnutá architektura
+
+| Vrstva | Volba | Proč |
+|---|---|---|
+| Lokální hra | `MultipeerConnectivity` | Stejná technologie jako AirDrop (peer-to-peer Wi-Fi). Nepotřebuje router ani internet. Latence 10–30 ms. Strop 8 zařízení. |
+| Online hra | `GameKit` / `GKMatch` | Matchmaking i přenos hostuje Apple. Zdarma, až 16 hráčů. Stačí placený dev účet (máme, team `4SK4LT94PV`). |
+| Fyzika + pravidla | `ArenaCore` — čistý Swift | Žádné UIKit/SpriteKit/CoreGraphics. Deterministické, testovatelné na Windows. |
+| Vykreslování | SpriteKit | Na 2D fyziku a čáry stačí, je v systému. |
+| Autorita | **Host počítá, klienti kreslí** | Jeden telefon vlastní pravdu o kuličce. Ostatní posílají tahy prstem a dostávají snímky stavu. |
+
+Transport je schovaný za protokol. Přechod z MultipeerConnectivity (strop 8 hráčů)
+na `Network.framework` + Bonjour (bez stropu) = výměna jednoho souboru.
+
+## Dvě nosné myšlenky
+
+**1. Svět se měří v milimetrech, ne v pixelech.**
+Kulička nemůže žít v pixelech — mini a Pro Max mají jinou hustotu i velikost.
+Svět je fyzický a ukotvený ke stolu; každý telefon vykresluje ten výřez, který
+skutečně zabírá. Proto má kulička všude stejnou fyzickou velikost, proto vyjede
+na sousedním displeji přesně tam, kde má, a proto je rámeček součástí hry:
+mezi telefony je mrtvý pás, kterým kulička proletí neviditelná.
+
+**2. Rozložení je férové, jen když ho symetrie umí protočit.**
+Rozložení je spravedlivé, právě když existuje symetrie stolu převádějící každého
+hráče na kteréhokoli jiného. Řada telefonů vedle sebe to nesplňuje (prostřední
+hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dokonale.
+
+## Hotovo — `ArenaCore/`
+
+- `Math/Vec2.swift` — vektory, úsečky, obdélníky. Bez CoreGraphics.
+- `Devices/PhoneModel.swift` — aktivní plocha a rámeček se **dopočítají**
+  z rozlišení a PPI; tabulkově je jen velikost těla.
+- `Devices/PhoneCatalog.swift` — 34 modelů (iPhone 8 → 17 Pro Max) + fallback.
+- `World/Seat.swift` — místo u stolu, převod svět ↔ displej.
+- `World/TableLayout.swift` — **Souboj** (2), **Větrník** (4, férový, s ostrovem
+  uprostřed), **Kříž** (4, souvislý, ale ne úplně férový).
+- `Physics/Random.swift` — deterministický RNG. Host pošle seed, všem vyjde
+  identická aréna. Geometrie se po síti neposílá.
+- `Physics/Arena.swift` — zubaté zdi, ostrov, branky. Branka je **46 mm** —
+  fyzicky, ne procentem hrany, jinak by měl větší telefon větší branku.
+- `Physics/Stroke.swift` — čáry hráče. Typ se **pozná z tvaru tahu**, ne z tlačítka:
+  rovný → odraz, zahnutý → svod. Inkoust 220 mm, dobíjí 3,5 mm/s (plná zásoba
+  přes minutu). Čára vydrží 7 s a vybledne.
+- `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
+
+## Testy — 22, všechny procházejí
+
+```
+.\tools\swift-env.ps1 test
+```
+
+**Ne `swift test`** — Swift na Windows si nenese vlastní linker a potřebuje
+MSVC + Windows SDK. Oficiální `vcvarsall.bat` na téhle mašině selhává (nenajde
+`vswhere.exe`), takže si prostředí nastavuje `tools\swift-env.ps1` sám. Nastavuje
+i `SDKROOT`, bez kterého toolchain nenajde vlastní standardní knihovnu.
+
+Prostředí (jednorázově nainstalováno 13. 7.):
+- `winget install Swift.Toolchain` — Swift 6.3.3, **nativní ARM64** (stroj je Snapdragon)
+- `winget install Microsoft.VisualStudio.2022.BuildTools` — MSVC + Windows SDK
+
+Antivirus bude při každém `swift test` protestovat: SwiftPM kompiluje nepodepsané
+`.exe` do `%TEMP%` a hned je spouští. False positive, dělá to každý kompilátor.
+
+Testy hlídají mimo jiné: kulička nikdy neuteče zdí, větrník má rotační symetrii
+(= je férový), aréna je ze seedu deterministická, rovný tah je odraz a oblouk svod,
+a **uprostřed hřiště běží čas naplno** (viz nález níže).
+
+## Nález z prvního běhu testů — měřítko
+
+Fyzika byla naškálovaná, jako by hřiště byl monitor. Není: **dva telefony na stole
+měří dohromady zhruba jako dlaň** (duelová aréna je 141 × 136 mm).
+
+- Zpomalení u branky mělo pevný dosah 95 mm → pokrylo i střed duelové arény
+  a hra by běžela v **trvalém slow-motion**. Dosah se teď počítá z velikosti
+  arény (`ArenaGeometry.slowMotionRadius`), ne z konstanty.
+- Kulička letěla 620 mm/s → přes celou arénu za 0,2 s. Nikdo by nestihl nic
+  nakreslit. Sníženo na 260 mm/s (přelet ~0,5 s), strop z 2600 na 900 mm/s.
+
+Obojí hlídá regresní test. Přesná čísla se doladí až v God View, na živé hře.
+
+## Hotovo — `ArenaApp/` (iOS, zatím nepřeložené)
+
+- `Devices/DeviceDetector.swift` — `hw.machine` → model. Hráč model nevybírá,
+  jen potvrzuje.
+- `Game/Viewport.swift` — jediný rozdíl mezi God View a ostrou hrou. Fyzika ani
+  renderer o něm nevědí, takže **co se odladí v God View, platí i na čtyřech telefonech**.
+- `Game/ArenaScene.swift` — SpriteKit: zdi, ostrov, branky, kulička, jiskry,
+  kreslení prstem, vyblednutí čar, inkoust.
+- `Screens/GodViewScreen.swift` — celý stůl na jedné obrazovce + tlačítko na novou arénu.
+
+## Další na řadě
+
+1. **Xcode projekt** (XcodeGen `project.yml`) + první build na Codemagicu → God View
+   na telefonu. Do té doby je iOS vrstva nepřeložená, tedy neověřená.
+2. Doladit čísla fyziky na živé hře v God View (rychlost, inkoust, životnost čar).
+3. Úvodní obrazovky: potvrzení modelu → počet hráčů → rozložení → párování.
+4. Teprve pak síť: MultipeerConnectivity, host jako autorita.
+
+## Otevřené
+
+- Rozměry těla iPhonu 17 / Air / 17 Pro / 17 Pro Max jsou **odhadnuté**
+  (`confidence: .estimated`). Ověřit proti Apple tech specs.
+- Ruční kalibrace spáry (posuvník) jako pojistka — nenapsaná.
+- Rozložení pro 6, 8, 10 hráčů. V obdélníku férové neexistuje; bude potřeba
+  prstenec kolem prázdného středu. Neřešit, dokud nefunguje 2 a 4.
+- Jméno hry.
+
+## Vývoj bez Macu
+
+- Build přes Codemagic, stejně jako Mnemo/LexiDrill (paměť `codemagic_deployment.md`).
+  Xcode projekt generovat XcodeGenem z `project.yml`, ne udržovat `.pbxproj` ručně.
+- Fyzika se ladí lokálně přes `swift test`. Cloud build stojí čas jen u UI.
+- Zařízení: 1 iPhone teď, 4 od ~3. 8. 2026.

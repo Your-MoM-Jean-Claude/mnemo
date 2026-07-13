@@ -1,0 +1,183 @@
+import Foundation
+
+/// Čára, kterou hráč nakreslil prstem. Žije ve světových souřadnicích (mm),
+/// takže funguje i po přechodu na sousední displej.
+public struct Stroke: Identifiable, Equatable, Codable, Sendable {
+
+    /// Co čára s kuličkou udělá. **Neurčuje se tlačítkem — pozná se z tvaru tahu.**
+    /// Rovný tah = odraz. Zahnutý tah = svod. Hra si záměr přečte z toho, co hráč
+    /// nakreslil, takže se nikdy nemusí přepínat režim.
+    public enum Kind: String, Codable, Sendable {
+        /// Rovná čára: kulička se odrazí jako od zdi.
+        case bounce
+        /// Zahnutá čára (třeba do U): kulička se po ní sveze, nabere rychlost
+        /// a vyletí ve směru, kam čára míří.
+        case rail
+    }
+
+    public let id: UInt64
+    public let ownerIndex: Int
+    public let kind: Kind
+
+    /// Lomená čára ve světě (mm). Rovný tah má dva body, oblouk desítky.
+    public let points: [Vec2]
+
+    /// Kdy čára vznikla — herní čas v sekundách.
+    public let bornAt: Double
+
+    /// Jak dlouho vydrží, než zmizí (sekundy).
+    public let lifetime: Double
+
+    public init(
+        id: UInt64,
+        ownerIndex: Int,
+        kind: Kind,
+        points: [Vec2],
+        bornAt: Double,
+        lifetime: Double
+    ) {
+        self.id = id
+        self.ownerIndex = ownerIndex
+        self.kind = kind
+        self.points = points
+        self.bornAt = bornAt
+        self.lifetime = lifetime
+    }
+
+    /// Úsečky, ze kterých se čára skládá — s těmi počítá fyzika.
+    public var segments: [Segment] {
+        guard points.count >= 2 else { return [] }
+        return (0..<(points.count - 1)).map { Segment(points[$0], points[$0 + 1]) }
+    }
+
+    /// Celková délka v mm. Určuje, kolik inkoustu čára stála.
+    public var length: Double {
+        segments.reduce(0) { $0 + $1.length }
+    }
+
+    /// Kolik života zbývá, 1 → 0. Renderer podle toho čáru vyblednutím odmaže,
+    /// takže hráč vidí, že mu mizí pod rukama.
+    public func remainingLife(at time: Double) -> Double {
+        guard lifetime > 0 else { return 0 }
+        return max(0, min(1, 1 - (time - bornAt) / lifetime))
+    }
+
+    public func isAlive(at time: Double) -> Bool {
+        time - bornAt < lifetime
+    }
+}
+
+public enum StrokeRules {
+
+    /// Kolik milimetrů čáry smí mít hráč v zásobě.
+    public static let inkCapacity: Double = 220
+
+    /// Jak rychle inkoust přitéká (mm za sekundu). Schválně pomalu — plná
+    /// zásoba se dobíjí přes minutu, takže hráč nemůže pole zaplevelit
+    /// a musí si rozmýšlet, kdy kreslí.
+    public static let inkRefillPerSecond: Double = 3.5
+
+    /// Nejkratší tah, který se ještě počítá jako čára (mm). Kratší = omyl.
+    public static let minimumLength: Double = 12
+
+    /// Jak dlouho čára vydrží.
+    public static let lifetime: Double = 7.0
+
+    /// Práh, který rozhoduje mezi odrazem a svodem.
+    ///
+    /// Měří se, jak daleko se tah odchýlí od přímé spojnice svých konců,
+    /// v poměru ke své délce. Rovný tah má odchylku skoro nulovou, U má velkou.
+    public static let curvatureThreshold: Double = 0.12
+
+    /// Restituce odrazové čáry — kulička se odrazí skoro beze ztráty.
+    public static let bounceRestitution: Double = 0.98
+
+    /// O kolik svod kuličku zrychlí, když po něm sjede.
+    /// Tohle je hlavní útočný nástroj hry: dobře nakreslené U kuličku vystřelí.
+    public static let railBoost: Double = 1.09
+
+    /// Nejvyšší rychlost, na kterou smí svod kuličku dostat (mm/s) — jinak by
+    /// se dala rozjet donekonečna a fyzika by začala prolétávat zdmi.
+    public static let railMaxSpeed: Double = ArenaRules.maxSpeed
+
+    /// Rozpozná z tvaru tahu, jestli hráč nakreslil odraz, nebo svod.
+    public static func classify(points: [Vec2]) -> Stroke.Kind {
+        guard points.count >= 3, let first = points.first, let last = points.last else {
+            return .bounce
+        }
+
+        let chord = Segment(first, last)
+        let chordLength = chord.length
+
+        // Tah, který se vrací tam, odkud vyšel (skoro uzavřená smyčka), je vždycky
+        // svod — spojnice konců je krátká a poměr by vyšel absurdně velký.
+        guard chordLength > 1 else { return .rail }
+
+        let maxDeviation = points.map { chord.distance(to: $0) }.max() ?? 0
+        return maxDeviation / chordLength > curvatureThreshold ? .rail : .bounce
+    }
+
+    /// Zjednoduší tah z prstu (desítky bodů, roztřesené) na úsporný tvar.
+    ///
+    /// Ramer–Douglas–Peucker: zahodí body, které leží skoro na přímce mezi
+    /// sousedy. Rovný tah se srazí na dva body, oblouk si zakřivení nechá.
+    /// Fyzika pak nepočítá kolize se stovkou zbytečných úseček a po síti
+    /// se posílá desetina dat.
+    public static func simplify(_ points: [Vec2], tolerance: Double = 1.2) -> [Vec2] {
+        guard points.count > 2 else { return points }
+
+        var keep = [Bool](repeating: false, count: points.count)
+        keep[0] = true
+        keep[points.count - 1] = true
+
+        var stack: [(Int, Int)] = [(0, points.count - 1)]
+        while let (startIndex, endIndex) = stack.popLast() {
+            guard endIndex > startIndex + 1 else { continue }
+
+            let chord = Segment(points[startIndex], points[endIndex])
+            var worstIndex = startIndex
+            var worstDistance = 0.0
+
+            for index in (startIndex + 1)..<endIndex {
+                let distance = chord.distance(to: points[index])
+                if distance > worstDistance {
+                    worstDistance = distance
+                    worstIndex = index
+                }
+            }
+
+            if worstDistance > tolerance {
+                keep[worstIndex] = true
+                stack.append((startIndex, worstIndex))
+                stack.append((worstIndex, endIndex))
+            }
+        }
+
+        return points.enumerated().compactMap { keep[$0.offset] ? $0.element : nil }
+    }
+}
+
+/// Zásoba inkoustu jednoho hráče.
+public struct InkTank: Equatable, Codable, Sendable {
+    public private(set) var amount: Double
+
+    public init(amount: Double = StrokeRules.inkCapacity) {
+        self.amount = amount
+    }
+
+    public var fraction: Double {
+        amount / StrokeRules.inkCapacity
+    }
+
+    public mutating func refill(dt: Double) {
+        amount = min(StrokeRules.inkCapacity, amount + StrokeRules.inkRefillPerSecond * dt)
+    }
+
+    /// Zkusí utratit inkoust. Vrátí `false`, když ho hráč nemá dost —
+    /// tah se pak vůbec nenakreslí.
+    public mutating func spend(_ cost: Double) -> Bool {
+        guard cost <= amount else { return false }
+        amount -= cost
+        return true
+    }
+}
