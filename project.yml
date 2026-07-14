@@ -42,7 +42,9 @@ targets:
     info:
       path: ArenaApp/Info.plist
       properties:
-        CFBundleDisplayName: Aréna
+        # Hra se jmenuje "404 friend not found". Pod ikonou je ale jen "404" —
+        # iOS delší název stejně ořízne a "404" vypadá líp než "404 friend…".
+        CFBundleDisplayName: "404"
         UILaunchScreen:
           UIColorName: ""
 
