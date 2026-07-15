@@ -75,11 +75,12 @@ public final class ArenaScene: SKScene {
         state: GameState,
         viewport: Viewport,
         localPlayer: Int,
-        isAuthoritative: Bool
+        isAuthoritative: Bool,
+        sandbox: Bool = false
     ) {
         self.table = table
         self.viewport = viewport
-        self.simulation = Simulation(geometry: geometry)
+        self.simulation = Simulation(geometry: geometry, goalsAreSolid: sandbox)
         self.state = state
         self.localPlayer = localPlayer
         self.isAuthoritative = isAuthoritative

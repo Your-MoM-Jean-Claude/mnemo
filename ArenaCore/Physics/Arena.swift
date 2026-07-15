@@ -111,11 +111,16 @@ public enum ArenaBuilder {
     ///
     /// Zdi jsou zubaté, aby se odrazy nedaly předpovídat — to je celý smysl.
     /// Tvar je ale plně určený seedem, takže hra zůstane deterministická.
-    public static func build(table: Table, seed: UInt64) -> ArenaGeometry {
+    ///
+    /// `sealGoals`: v sandboxu (God View) se obvod postaví **bez děr** — branky
+    /// se do zdi nevyříznou, takže kulička nemá kudy uniknout, i když nikdo nebrání.
+    public static func build(table: Table, seed: UInt64, sealGoals: Bool = false) -> ArenaGeometry {
         var rng = DeterministicRandom(seed: seed)
 
         let goals = table.seats.map { makeGoal(seat: $0, bounds: table.bounds) }
-        let walls = makeWalls(bounds: table.bounds, goals: goals, rng: &rng)
+        let walls = makeWalls(bounds: table.bounds,
+                              goals: sealGoals ? [] : goals,
+                              rng: &rng)
         let island = table.island.map { makeIsland($0, rng: &rng) } ?? []
 
         return ArenaGeometry(walls: walls,

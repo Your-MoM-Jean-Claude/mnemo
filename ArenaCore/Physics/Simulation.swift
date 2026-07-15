@@ -61,8 +61,22 @@ public struct Simulation {
 
     public let geometry: ArenaGeometry
 
-    public init(geometry: ArenaGeometry) {
+    /// Sandbox režim (God View): branky se chovají jako zeď — kulička se od nich
+    /// odrazí, žádné góly, žádný reset. Aby šlo v klidu ladit pohyb a kreslení,
+    /// když u telefonu není nikdo, kdo by bránil.
+    public var goalsAreSolid: Bool = false
+
+    public init(geometry: ArenaGeometry, goalsAreSolid: Bool = false) {
         self.geometry = geometry
+        self.goalsAreSolid = goalsAreSolid
+    }
+
+    /// Statická geometrie pro kolize. V sandboxu přidá i ústí branek, takže
+    /// je pole uzavřené a kulička nikdy nevypadne ven.
+    private var collisionSegments: [Segment] {
+        goalsAreSolid
+            ? geometry.allStaticSegments + geometry.goals.map(\.mouth)
+            : geometry.allStaticSegments
     }
 
     /// Jak blízko je kulička nejbližší brance, přepočteno na běh času.
@@ -111,7 +125,8 @@ public struct Simulation {
         for _ in 0..<substeps {
             state.ball.position += state.ball.velocity * subDt
 
-            if let goal = goalCrossed(by: state.ball) {
+            // V sandboxu se góly nepočítají — branky jsou zapečetěné jako zeď.
+            if !goalsAreSolid, let goal = goalCrossed(by: state.ball) {
                 events.append(.goal(ownerIndex: goal.ownerIndex))
                 return events
             }
@@ -151,8 +166,8 @@ public struct Simulation {
     // MARK: - Kolize
 
     private func resolveCollisions(_ state: inout GameState, events: inout [GameEvent]) {
-        // Nejdřív pevná geometrie…
-        for segment in geometry.allStaticSegments {
+        // Nejdřív pevná geometrie (v sandboxu i zapečetěné branky)…
+        for segment in collisionSegments {
             guard let hit = contact(ball: state.ball, segment: segment) else { continue }
 
             push(&state.ball, outOf: hit)

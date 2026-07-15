@@ -264,6 +264,32 @@ final class SimulationTests: XCTestCase {
                              "Kulička přeletí arénu za \(crossingTime) s — nikdo nestihne zareagovat")
     }
 
+    /// Sandbox (God View): branky jsou zapečetěné. Kulička nesmí dát gól ani
+    /// vypadnout ven, i když u telefonu nikdo nebrání. Regrese na „branky
+    /// střílejí samy".
+    func testSandboxNeverScoresAndKeepsBallIn() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        let geometry = ArenaBuilder.build(table: table, seed: 3, sealGoals: true)
+        var simulation = Simulation(geometry: geometry, goalsAreSolid: true)
+
+        var state = GameState(ball: Ball(position: table.bounds.center,
+                                         velocity: Vec2(ArenaRules.launchSpeed, 40)),
+                              playerCount: 2)
+        let arena = table.bounds.inset(by: -20)
+
+        for _ in 0..<6000 {   // 100 s
+            let events = simulation.step(&state, dt: 1.0 / 60)
+            for event in events {
+                if case .goal = event {
+                    XCTFail("Sandbox dal gól — branky nejsou zapečetěné")
+                }
+            }
+            XCTAssertTrue(arena.contains(state.ball.position),
+                          "Kulička v sandboxu utekla na \(state.ball.position)")
+        }
+    }
+
     /// Kulička musí v čase nabírat sílu, ne zpomalovat. Regrese na hlavní
     /// stížnost z prvního živého testu.
     func testBallGainsStrengthOverTime() {

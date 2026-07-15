@@ -34,6 +34,9 @@ public struct GodViewScreen: View {
     public var body: some View {
         GeometryReader { geometry in
             SpriteView(scene: scene(size: geometry.size), options: [.ignoresSiblingOrder])
+                // Přepnutí rozložení / seedu / tvaru zdí = jiné id = nová SpriteView.
+                // Ladicí posuvníky id NEmění, takže hru nerestartují.
+                .id("\(layout.rawValue)-\(seed)-\(arenaRev)")
                 .ignoresSafeArea()
                 .overlay(alignment: .top) { header }
                 .overlay(alignment: .topTrailing) { gearButton }
@@ -63,7 +66,8 @@ public struct GodViewScreen: View {
 
     private func makeScene(size: CGSize) -> ArenaScene {
         let table = makeTable()
-        let geometry = ArenaBuilder.build(table: table, seed: seed)
+        // Sandbox: obvod bez děr, aby kulička neutekla, když nikdo nebrání.
+        let geometry = ArenaBuilder.build(table: table, seed: seed, sealGoals: true)
 
         let ball = Ball(position: startingPosition(for: table),
                         velocity: Vec2(0.55, 0.83).normalized * ArenaRules.launchSpeed)
@@ -74,7 +78,8 @@ public struct GodViewScreen: View {
                         state: GameState(ball: ball, playerCount: table.playerCount),
                         viewport: .god(table: table, screenSize: size, padding: 30),
                         localPlayer: 0,
-                        isAuthoritative: true)
+                        isAuthoritative: true,
+                        sandbox: true)   // branky zapečetěné, žádné auto-góly
         return scene
     }
 
