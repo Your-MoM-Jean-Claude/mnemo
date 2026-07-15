@@ -62,6 +62,10 @@ targets:
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
 
+        # Hra nepoužívá žádné vlastní šifrování. Bez tohohle se u každého buildu
+        # v App Store Connect objeví dotaz na export compliance a blokuje ho.
+        ITSAppUsesNonExemptEncryption: false
+
         # Potřeba pro MultipeerConnectivity — telefony se hledají po lokální síti
         # a přes peer-to-peer Wi-Fi. Bez těchhle klíčů iOS spojení tiše zabije.
         NSLocalNetworkUsageDescription: >-

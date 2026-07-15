@@ -99,6 +99,31 @@ Obojí hlídá regresní test. Přesná čísla se doladí až v God View, na ž
   kreslení prstem, vyblednutí čar, inkoust.
 - `Screens/GodViewScreen.swift` — celý stůl na jedné obrazovce + tlačítko na novou arénu.
 
+## Build pipeline — zprovozněno 15. 7. 2026
+
+Repo: **github.com/Your-MoM-Jean-Claude/Arena** (privátní). Buildí přes Codemagic,
+workflow `Arena TestFlight`. Cesta k prvnímu TestFlight buildu překonala v pořadí:
+konflikt skupin → podpis → kolize jmen `Table` → 401 (klíč) → chybějící ikona.
+
+### Podpis — DŮLEŽITÉ
+- Aréna má **vlastní** proměnnou `ARENA_PROVISIONING_PROFILE` (ne `PROVISIONING_PROFILE`
+  — ta patří Mnemo). Všech 6 proměnných je v Codemagic skupině **`arena`**, ne `app-store`.
+- K certifikátu do 24. 5. 2027 **nemáme privátní klíč** (je zamčený v `certificate.p12`
+  neznámým heslem). Proto se podepisuje certifikátem do **27. 5. 2027**, ke kterému
+  klíč máme (`Downloads/private.key` + `distribution.pem`).
+- Z nich složený `arena_signing.p12`, heslo **`Arena404Signing`** (nastavené námi).
+  Profil musí obsahovat týž (27. 5.) certifikát — jinak „profile doesn't include
+  signing certificate". Ověřeno: SHA1 certu v p12 == SHA1 v profilu.
+- App Store Connect: key `ZJQKB9B23N`, issuer `8fb5f9fc-84cd-490f-b4d0-93dde323ffca`.
+  `.p8` klíč se do Codemagicu musí vložit **celý včetně BEGIN/END a zalomení** —
+  jinak 401. Trojici lze otestovat lokálně: `Downloads/asc_test.py <issuer> <keyid>`
+  (staví JWT přes openssl, volá API přes `curl --ssl-no-revoke`; 200 = OK).
+
+### Prostředí (Windows ARM64)
+- `swift test` přes `tools\swift-env.ps1` (viz níž). Ne holé `swift test`.
+- `gh` (GitHub CLI) je přenosně v `~/.local/bin/gh.exe`, přihlášeno.
+- Git↔gh napojeno (`gh auth setup-git`), push funguje bez hesla.
+
 ## Build — připraveno, čeká na Apple
 
 Repo je založené (`git`), první commit hotový. Xcode projekt **není v repu** —

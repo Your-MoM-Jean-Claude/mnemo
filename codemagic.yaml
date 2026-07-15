@@ -36,4 +36,8 @@ workflows:
         api_key: $APP_STORE_CONNECT_PRIVATE_KEY
         key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
         issuer_id: $APP_STORE_CONNECT_ISSUER_ID
-        submit_to_testflight: true
+        # Jen nahrát build. NEodesíláme automaticky do beta review —
+        # to je jen pro EXTERNÍ testery (kamarády) a vyžaduje vyplněný formulář
+        # s kontaktem. Interní testování (vlastní telefony) funguje hned po
+        # zpracování, bez review. Distribuci řídíme ručně v App Store Connect.
+        submit_to_testflight: false
