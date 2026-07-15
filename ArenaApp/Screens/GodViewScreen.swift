@@ -33,7 +33,7 @@ public struct GodViewScreen: View {
         .background(.black)
     }
 
-    private func header(table: Table) -> some View {
+    private func header(table: ArenaCore.Table) -> some View {
         VStack(spacing: 2) {
             Text(layout.displayName.uppercased())
                 .font(.system(size: 13, weight: .heavy, design: .rounded))
@@ -69,13 +69,15 @@ public struct GodViewScreen: View {
         .padding(.bottom, 16)
     }
 
-    private func makeTable() -> Table {
+    // ArenaCore.Table se jmenuje stejně jako SwiftUI.Table — a tenhle soubor
+    // importuje obojí. Bez upřesnění by překladač nevěděl, který myslíme.
+    private func makeTable() -> ArenaCore.Table {
         let count = layout.playerRange.lowerBound
         return TableBuilder.build(layout: layout,
                                   phones: Array(repeating: phone, count: count))
     }
 
-    private func makeScene(table: Table, size: CGSize) -> ArenaScene {
+    private func makeScene(table: ArenaCore.Table, size: CGSize) -> ArenaScene {
         let geometry = ArenaBuilder.build(table: table, seed: seed)
 
         let ball = Ball(position: startingPosition(for: table),
@@ -92,7 +94,7 @@ public struct GodViewScreen: View {
     }
 
     /// Kulička nesmí začít uvnitř ostrova — u větrníku je přesně uprostřed stolu.
-    private func startingPosition(for table: Table) -> Vec2 {
+    private func startingPosition(for table: ArenaCore.Table) -> Vec2 {
         guard let island = table.island else { return table.bounds.center }
         return table.bounds.center + Vec2(island.width, 0)
     }
