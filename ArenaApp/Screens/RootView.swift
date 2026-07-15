@@ -188,7 +188,7 @@ private struct ModeView: View {
                          subtitle: "Celý stůl na jedné obrazovce. Pro ladění.",
                          icon: "eye",
                          enabled: true) {
-                    GodViewScreen(layout: .pinwheel, phone: phone)
+                    GodViewScreen(phone: phone)
                 }
             }
             .padding(.horizontal, 22)

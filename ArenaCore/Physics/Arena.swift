@@ -55,19 +55,21 @@ public enum ArenaRules {
     public static let goalWidth: Double = 46
 
     /// Poloměr kuličky (mm). Fyzická velikost, takže na každém telefonu
-    /// vypadá stejně velká.
-    public static let ballRadius: Double = 5.5
+    /// vypadá stejně velká. Menší = elegantnější, hůř se brání.
+    public static let ballRadius: Double = 4.2
 
     /// Jak hluboko můžou zuby zdi zajet dovnitř hřiště (mm). Odtud pramení
-    /// nepředvídatelnost odrazů.
-    public static let wallJag: ClosedRange<Double> = 3...14
+    /// nepředvídatelnost odrazů. Mírná — ať zeď vypadá záměrně, ne roztřeseně.
+    public static let wallJag: ClosedRange<Double> = 2...7
 
-    /// Jak dlouhý je jeden úsek zdi mezi dvěma zuby (mm).
-    public static let wallSegmentLength: ClosedRange<Double> = 18...38
+    /// Jak dlouhý je jeden úsek zdi mezi dvěma zuby (mm). Delší = klidnější,
+    /// čistší tvar.
+    public static let wallSegmentLength: ClosedRange<Double> = 30...52
 
-    /// Odrazivost zdí. Trochu pod jedničkou, ať se hra sama neuklidní do nudy,
-    /// ale ani nezrychluje do nekonečna.
-    public static let wallRestitution: Double = 0.94
+    /// Odrazivost zdí. **Dokonale pružná (1.0)** — kulička se odrazem nezpomalí.
+    /// Dřív byla pod jedničkou a kulička po pár odrazech ztratila sílu, zpomalila
+    /// se skoro k nule a „uvízla" uprostřed. Sílu teď řídí ramp níž.
+    public static let wallRestitution: Double = 1.0
 
     /// Jaká část vzdálenosti od branky ke středu hřiště patří zpomalení.
     /// Relativně, protože arény mají hodně různou velikost: duel je vysoký
@@ -83,10 +85,15 @@ public enum ArenaRules {
     /// Rychlost, na kterou se kulička rozjede po výhozu (mm/s).
     ///
     /// **Pozor na měřítko.** Hřiště není monitor — dva telefony na stole měří
-    /// dohromady jako dlaň. Při 620 mm/s by kulička přeletěla celou duelovou
-    /// arénu za dvě desetiny sekundy a nikdo by nestihl nic nakreslit.
-    /// Tady přeletí za zhruba půl sekundy.
-    public static let launchSpeed: Double = 260
+    /// dohromady jako dlaň. Kulička začíná klidně a v čase nabírá sílu (ramp).
+    public static let launchSpeed: Double = 240
+
+    /// O kolik kulička zrychluje sama od sebe (mm/s za sekundu výměny).
+    /// Tohle dává ten pocit „nabírá na síle" — čím dýl se hraje, tím ostřejší hra.
+    public static let rampPerSecond: Double = 34
+
+    /// Strop, kam až ji vyžene sám ramp (mm/s). Rychlejší pak už jen svod (rail).
+    public static let rallyMaxSpeed: Double = 620
 
     /// Strop rychlosti (mm/s). Nad ním by hra přestala být hratelná
     /// a fyzika by začala prolétávat zdmi.

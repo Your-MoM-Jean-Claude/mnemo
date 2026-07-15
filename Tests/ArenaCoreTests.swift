@@ -264,6 +264,38 @@ final class SimulationTests: XCTestCase {
                              "Kulička přeletí arénu za \(crossingTime) s — nikdo nestihne zareagovat")
     }
 
+    /// Kulička musí v čase nabírat sílu, ne zpomalovat. Regrese na hlavní
+    /// stížnost z prvního živého testu.
+    func testBallGainsStrengthOverTime() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center, velocity: Vec2(180, 40))
+        let speedStart = state.ball.speed
+
+        for _ in 0..<600 {   // 10 s
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+
+        XCTAssertGreaterThan(state.rallySpeed, ArenaRules.launchSpeed,
+                             "Ramp nezvýšil sílu výměny")
+        XCTAssertGreaterThan(state.ball.speed, speedStart,
+                             "Kulička po 10 s nezrychlila")
+    }
+
+    /// Kulička se nesmí zaseknout — i když ji postavíme skoro nehybnou do rohu,
+    /// spodní hranice rychlosti ji zas rozjede.
+    func testBallNeverGetsStuck() {
+        var (simulation, state) = makeGame()
+        let corner = Vec2(simulation.geometry.bounds.minX + 6,
+                          simulation.geometry.bounds.minY + 6)
+        state.ball = Ball(position: corner, velocity: Vec2(0.001, 0))
+
+        for _ in 0..<30 {
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertGreaterThan(state.ball.speed, ArenaRules.launchSpeed * 0.9,
+                             "Kulička zůstala trčet")
+    }
+
     /// Svod má kuličku zrychlit — je to útočný nástroj.
     func testRailBoostsTheBall() {
         var (simulation, state) = makeGame()

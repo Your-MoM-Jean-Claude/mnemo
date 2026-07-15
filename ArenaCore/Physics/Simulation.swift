@@ -32,6 +32,11 @@ public struct GameState: Equatable, Sendable {
     public var ink: [InkTank]
     public var lives: [Int]
 
+    /// Spodní hranice rychlosti kuličky, která v čase roste (ramp). Kulička
+    /// nikdy nejede pomaleji než tohle — proto se nemůže zaseknout — a hranice
+    /// se každou vteřinou zvedá, takže hra „nabírá na síle". Po gólu se resetuje.
+    public var rallySpeed: Double
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -41,6 +46,12 @@ public struct GameState: Equatable, Sendable {
         self.ball = ball
         self.ink = Array(repeating: InkTank(), count: playerCount)
         self.lives = Array(repeating: livesEach, count: playerCount)
+        self.rallySpeed = ArenaRules.launchSpeed
+    }
+
+    /// Nová výměna po gólu — síla kuličky zase od klidu.
+    public mutating func resetRally() {
+        rallySpeed = ArenaRules.launchSpeed
     }
 }
 
@@ -81,6 +92,11 @@ public struct Simulation {
         let scaled = dt * timeScale(for: state.ball)
         state.time += scaled
 
+        // Ramp běží v reálném čase (ne zpomaleném), ať síla poroste plynule
+        // i během obranného slow-mo u branky.
+        state.rallySpeed = min(ArenaRules.rallyMaxSpeed,
+                               state.rallySpeed + ArenaRules.rampPerSecond * dt)
+
         for index in state.ink.indices {
             state.ink[index].refill(dt: scaled)
         }
@@ -103,8 +119,19 @@ public struct Simulation {
             resolveCollisions(&state, events: &events)
         }
 
+        enforceSpeedFloor(&state.ball, floor: state.rallySpeed)
         clampSpeed(&state.ball, to: ArenaRules.maxSpeed)
         return events
+    }
+
+    /// Nedovolí kuličce klesnout pod aktuální sílu výměny. Když skoro stojí
+    /// (zapadlá do rohu), nakopne ji směrem do hřiště — nikdy nezůstane trčet.
+    private func enforceSpeedFloor(_ ball: inout Ball, floor: Double) {
+        guard ball.speed < floor else { return }
+        let direction = ball.speed > 1e-3
+            ? ball.velocity.normalized
+            : (geometry.bounds.center - ball.position).normalized
+        ball.velocity = direction * floor
     }
 
     // MARK: - Gól
