@@ -37,6 +37,10 @@ public final class ArenaScene: SKScene {
     /// Posledních pár poloh kuličky ve světě — z nich se kreslí kometí stopa.
     private var trail: [Vec2] = []
 
+    /// Poslední poloměr kuličky, ze kterého se kreslila — když ho ladicí panel
+    /// změní, překreslíme uzel kuličky za běhu (velikost je tak živá, bez restartu).
+    private var lastBallRadius: Double = -1
+
     private var lastUpdate: TimeInterval = 0
 
     // MARK: - Kreslení prstem
@@ -216,6 +220,25 @@ public final class ArenaScene: SKScene {
         trailNode.lineCap = .round
         trailNode.blendMode = .add
         trailNode.alpha = 0.5
+
+        lastBallRadius = ArenaRules.ballRadius
+    }
+
+    /// Překreslí uzel kuličky, když se změnil poloměr (ladicí panel). Levné,
+    /// běží jen při skutečné změně, takže je velikost kuličky živá bez restartu.
+    private func refreshBallSizeIfNeeded() {
+        guard abs(ArenaRules.ballRadius - lastBallRadius) > 0.01 else { return }
+        let radius = viewport.length(ArenaRules.ballRadius)
+        ballNode.path = CGPath(ellipseIn: CGRect(x: -radius, y: -radius,
+                                                 width: radius * 2, height: radius * 2),
+                               transform: nil)
+        if let halo = ballNode.childNode(withName: "halo") as? SKShapeNode {
+            let r = radius * 2.6
+            halo.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2),
+                               transform: nil)
+        }
+        trailNode.lineWidth = radius * 1.1
+        lastBallRadius = ArenaRules.ballRadius
     }
 
     /// Jen v God View: obrysy jednotlivých displejů a spáry mezi nimi.
@@ -258,6 +281,8 @@ public final class ArenaScene: SKScene {
         let dt = min(currentTime - lastUpdate, 1.0 / 30)   // po zamrznutí radši ubrat
 
         if isAuthoritative {
+            // Velikost kuličky může měnit ladicí panel za běhu.
+            state.ball.radius = ArenaRules.ballRadius
             let events = simulation.step(&state, dt: dt)
             handle(events)
         }
@@ -289,11 +314,17 @@ public final class ArenaScene: SKScene {
 
     private func render() {
         ballNode.position = viewport.point(state.ball.position)
+        refreshBallSizeIfNeeded()
 
         // Zpomalený čas u branky se pozná i očima — kulička se rozzáří.
+        // Základní záře × živý násobek z ladicího panelu.
         let scale = simulation.timeScale(for: state.ball)
         let alarm = 1 - (scale - ArenaRules.slowMotionScale) / (1 - ArenaRules.slowMotionScale)
-        ballNode.glowWidth = viewport.length(ArenaRules.ballRadius) * (0.5 + alarm * 1.8)
+        let glow = CGFloat(VisualTuning.glowScale)
+        ballNode.glowWidth = viewport.length(ArenaRules.ballRadius) * (0.5 + alarm * 1.8) * glow
+        if let halo = ballNode.childNode(withName: "halo") as? SKShapeNode {
+            halo.alpha = 0.35 * glow
+        }
 
         renderTrail()
         renderStrokes()
@@ -302,8 +333,9 @@ public final class ArenaScene: SKScene {
     /// Kometí stopa za kuličkou. Pár posledních poloh spojených do jedné linky,
     /// aditivně a poloprůhledně — dává pohybu švih, ne jen „kolečko skáče".
     private func renderTrail() {
+        let maxTrail = max(2, VisualTuning.trailLength)
         trail.append(state.ball.position)
-        if trail.count > 14 { trail.removeFirst(trail.count - 14) }
+        if trail.count > maxTrail { trail.removeFirst(trail.count - maxTrail) }
 
         guard trail.count >= 2 else { return }
         // Když kulička přeskočí přes spáru (velký skok), stopu přeruš.
