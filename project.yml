@@ -38,6 +38,10 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"          # jen iPhone
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # Bez tohohle Apple upload odmítne: "CFBundleIconName is missing".
+        # Ukazuje na AppIcon set v ArenaApp/Assets.xcassets; Xcode z něj
+        # dogeneruje všechny velikosti (120×120 atd.) a doplní klíče do Info.plist.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
     info:
       path: ArenaApp/Info.plist
