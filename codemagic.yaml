@@ -4,14 +4,13 @@ workflows:
     max_build_duration: 60
     environment:
       groups:
-        # Sdílené s Mnemo: certifikát (je per-team, ne per-app) a klíče
-        # k App Store Connect.
-        - app-store          # CM_CERTIFICATE, CM_CERTIFICATE_PASSWORD, APP_STORE_CONNECT_*
-
-        # Vlastní skupina Arény. Musí obsahovat ARENA_PROVISIONING_PROFILE —
-        # base64 .mobileprovision pro com.jirifilipec.arena. Záměrně jiný název
-        # než PROVISIONING_PROFILE, aby si Aréna a Mnemo nešláply na profil.
-        - arena              # ARENA_PROVISIONING_PROFILE
+        # Všech 6 proměnných je v jedné skupině `arena` (vlastní tomuhle appu):
+        #   CM_CERTIFICATE, CM_CERTIFICATE_PASSWORD,
+        #   APP_STORE_CONNECT_PRIVATE_KEY, APP_STORE_CONNECT_KEY_IDENTIFIER,
+        #   APP_STORE_CONNECT_ISSUER_ID, ARENA_PROVISIONING_PROFILE
+        # Skupina `app-store` tu záměrně NENÍ — patří Mnemo a pro tenhle app
+        # neexistuje, což build shodí ještě před startem.
+        - arena
       xcode: latest
 
     scripts:
