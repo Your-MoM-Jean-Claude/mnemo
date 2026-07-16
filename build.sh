@@ -8,21 +8,32 @@ SCHEME="Arena"
 # Xcode projekt se v repu nedrží — vyrobí se z project.yml. Bez Macu se .pbxproj
 # nedá rozumně udržovat, tohle je jediná cesta, jak mít projekt pod kontrolou.
 #
-# Instalace XcodeGenu musí být odolná: image Codemagicu občas nechá v Cellaru
-# rozbitý zbytek (soubor tam, kde má být složka) a `brew install` na něm spadne
-# s „is not a directory". Proto úklid + záložní pokus + tvrdá kontrola na konci.
-if ! command -v xcodegen >/dev/null 2>&1; then
-  echo "Instaluju XcodeGen…"
-  brew install xcodegen || {
-    echo "brew install selhal — čistím rozbitý Cellar a zkouším znovu…"
-    rm -rf "$(brew --cellar 2>/dev/null)/xcodegen" /opt/homebrew/Cellar/xcodegen 2>/dev/null || true
-    brew install --force xcodegen
-    brew link --overwrite xcodegen 2>/dev/null || true
-  }
+# XcodeGen NEinstalujeme přes brew: image Codemagicu má Homebrew Cellar rozbitý
+# (`is not a directory`) a nedá se to spolehlivě opravit. Stáhneme hotovou
+# binárku napřímo z GitHub releases do /tmp (vždy zapisovatelné). Brew zůstává
+# jen jako záloha, kdyby stažení selhalo.
+XCODEGEN=""
+if command -v xcodegen >/dev/null 2>&1; then
+  XCODEGEN="xcodegen"
+else
+  echo "Stahuji XcodeGen napřímo z GitHub releases…"
+  XG_VER="2.46.0"
+  if curl -fsSL -o /tmp/xcodegen.zip \
+       "https://github.com/yonaskolb/XcodeGen/releases/download/${XG_VER}/xcodegen.zip"; then
+    rm -rf /tmp/xcodegen-dist
+    unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+    XCODEGEN="$(find /tmp/xcodegen-dist -type f -name xcodegen | head -1)"
+    chmod +x "$XCODEGEN" 2>/dev/null || true
+  fi
+  if [ -z "$XCODEGEN" ] || [ ! -x "$XCODEGEN" ]; then
+    echo "Stažení selhalo — zkouším brew…"
+    brew install xcodegen && XCODEGEN="xcodegen"
+  fi
 fi
-command -v xcodegen >/dev/null 2>&1 || { echo "XcodeGen se nepodařilo zprovoznit"; exit 1; }
 
-xcodegen generate --spec project.yml
+[ -n "$XCODEGEN" ] || { echo "XcodeGen se nepodařilo zprovoznit"; exit 1; }
+echo "XcodeGen: $XCODEGEN"
+"$XCODEGEN" generate --spec project.yml
 
 PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
 PROFILE_UUID=$(security cms -D -i "$PROFILES_DIR/arena.mobileprovision" 2>/dev/null | plutil -extract UUID raw -)
