@@ -7,10 +7,21 @@ SCHEME="Arena"
 
 # Xcode projekt se v repu nedrží — vyrobí se z project.yml. Bez Macu se .pbxproj
 # nedá rozumně udržovat, tohle je jediná cesta, jak mít projekt pod kontrolou.
+#
+# Instalace XcodeGenu musí být odolná: image Codemagicu občas nechá v Cellaru
+# rozbitý zbytek (soubor tam, kde má být složka) a `brew install` na něm spadne
+# s „is not a directory". Proto úklid + záložní pokus + tvrdá kontrola na konci.
 if ! command -v xcodegen >/dev/null 2>&1; then
   echo "Instaluju XcodeGen…"
-  brew install xcodegen
+  brew install xcodegen || {
+    echo "brew install selhal — čistím rozbitý Cellar a zkouším znovu…"
+    rm -rf "$(brew --cellar 2>/dev/null)/xcodegen" /opt/homebrew/Cellar/xcodegen 2>/dev/null || true
+    brew install --force xcodegen
+    brew link --overwrite xcodegen 2>/dev/null || true
+  }
 fi
+command -v xcodegen >/dev/null 2>&1 || { echo "XcodeGen se nepodařilo zprovoznit"; exit 1; }
+
 xcodegen generate --spec project.yml
 
 PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
