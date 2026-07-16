@@ -174,8 +174,15 @@ private struct ModeView: View {
                 .padding(.bottom, 26)
 
             VStack(spacing: 12) {
-                ModeCard(title: "Proti sobě",
-                         subtitle: "Telefony na stole. Bez internetu.",
+                ModeCard(title: "Duel — 2 hráči",
+                         subtitle: "Jeden telefon mezi vámi. Kdo dostane 3 góly, prohrál.",
+                         icon: "person.2.fill",
+                         enabled: true) {
+                    MatchScreen(phone: phone)
+                }
+
+                ModeCard(title: "Proti sobě (více telefonů)",
+                         subtitle: "Až budou dva. Přes Wi-Fi, bez internetu.",
                          icon: "iphone.gen3.radiowaves.left.and.right",
                          enabled: false) { EmptyView() }
 
@@ -195,7 +202,7 @@ private struct ModeView: View {
 
             Spacer()
 
-            Text("Režimy pro víc telefonů přijdou, až bude co spojovat.")
+            Text("Síť mezi telefony přijde, až bude co spojovat.")
                 .font(.system(size: 11, design: .rounded))
                 .foregroundStyle(.white.opacity(0.3))
                 .padding(.bottom, 32)

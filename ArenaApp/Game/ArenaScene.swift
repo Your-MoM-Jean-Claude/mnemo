@@ -15,13 +15,23 @@ public final class ArenaScene: SKScene {
     private var simulation: Simulation!
     private var state: GameState!
 
-    /// Který hráč sedí u tohohle telefonu. V God View kreslíme za toho,
-    /// do jehož pole se zrovna trefíme prstem.
+    /// Který hráč sedí u tohohle telefonu.
     private var localPlayer: Int = 0
+
+    /// Sdílená obrazovka (dva u jednoho telefonu, dokud není síť): vlastník čáry
+    /// se určí podle toho, u které branky ji hráč nakreslil, ne podle `localPlayer`.
+    private var sharedScreen: Bool = false
+
+    /// Za koho se právě kreslí (u sdílené obrazovky se zjistí při dotyku).
+    private var drawingOwner: Int = 0
 
     /// Počítá tenhle přístroj fyziku? Host ano, klienti ne — ti jen vykreslují
     /// snímky, které jim host pošle.
     private var isAuthoritative: Bool = true
+
+    /// Zavolá se po gólu s aktuálním počtem životů všech hráčů. Herní obrazovka
+    /// si z toho dělá skóre a pozná konec zápasu.
+    public var onLivesChanged: (([Int]) -> Void)?
 
     // MARK: - Uzly
 
@@ -76,7 +86,8 @@ public final class ArenaScene: SKScene {
         viewport: Viewport,
         localPlayer: Int,
         isAuthoritative: Bool,
-        sandbox: Bool = false
+        sandbox: Bool = false,
+        sharedScreen: Bool = false
     ) {
         self.table = table
         self.viewport = viewport
@@ -84,6 +95,7 @@ public final class ArenaScene: SKScene {
         self.state = state
         self.localPlayer = localPlayer
         self.isAuthoritative = isAuthoritative
+        self.sharedScreen = sharedScreen
     }
 
     public override func didMove(to view: SKView) {
@@ -146,17 +158,17 @@ public final class ArenaScene: SKScene {
         // místo „nakresleno fixou".
         let glow = SKShapeNode(path: path)
         glow.strokeColor = Palette.wallGlow
-        glow.lineWidth = viewport.length(5.5)
+        glow.lineWidth = viewport.length(2.6)
         glow.lineCap = .round
         glow.lineJoin = .round
-        glow.glowWidth = viewport.length(3)
+        glow.glowWidth = viewport.length(1.6)
         glow.blendMode = .add
-        glow.alpha = 0.5
+        glow.alpha = 0.4
         wallsNode.addChild(glow)
 
         let walls = SKShapeNode(path: path)
         walls.strokeColor = Palette.wall
-        walls.lineWidth = viewport.length(2.4)
+        walls.lineWidth = viewport.length(1.3)
         walls.lineCap = .round
         walls.lineJoin = .round
         wallsNode.addChild(walls)
@@ -173,7 +185,7 @@ public final class ArenaScene: SKScene {
             let island = SKShapeNode(path: islandPath)
             island.strokeColor = Palette.island
             island.fillColor = Palette.island.withAlphaComponent(0.22)
-            island.lineWidth = viewport.length(2.2)
+            island.lineWidth = viewport.length(1.3)
             island.lineJoin = .round
             wallsNode.addChild(island)
         }
@@ -186,9 +198,9 @@ public final class ArenaScene: SKScene {
             let isMine = goal.ownerIndex == localPlayer
             let node = SKShapeNode(path: goalPath)
             node.strokeColor = isMine ? Palette.goal : Palette.goalDim
-            node.lineWidth = viewport.length(3.4)
+            node.lineWidth = viewport.length(2.0)
             node.lineCap = .round
-            node.glowWidth = viewport.length(isMine ? 2.5 : 1)
+            node.glowWidth = viewport.length(isMine ? 1.4 : 0.6)
             node.blendMode = .add
 
             goalNodes[goal.ownerIndex] = node
@@ -200,11 +212,11 @@ public final class ArenaScene: SKScene {
         let radius = viewport.length(ArenaRules.ballRadius)
 
         // Vnější měkká záře (samostatný uzel, aditivně) — dává kuličce „světlo".
-        let halo = SKShapeNode(circleOfRadius: radius * 2.6)
-        halo.fillColor = Palette.ballGlow.withAlphaComponent(0.35)
+        let halo = SKShapeNode(circleOfRadius: radius * 1.8)
+        halo.fillColor = Palette.ballGlow.withAlphaComponent(0.30)
         halo.strokeColor = .clear
         halo.blendMode = .add
-        halo.glowWidth = radius * 1.5
+        halo.glowWidth = radius * 0.9
         halo.name = "halo"
         ballNode.addChild(halo)
 
@@ -213,14 +225,14 @@ public final class ArenaScene: SKScene {
                                transform: nil)
         ballNode.fillColor = Palette.ball
         ballNode.strokeColor = .clear
-        ballNode.glowWidth = radius * 0.5
+        ballNode.glowWidth = radius * 0.4
         ballNode.zPosition = 10
 
         trailNode.strokeColor = Palette.ballGlow
-        trailNode.lineWidth = radius * 1.1
+        trailNode.lineWidth = radius * 0.85
         trailNode.lineCap = .round
         trailNode.blendMode = .add
-        trailNode.alpha = 0.5
+        trailNode.alpha = 0.45
 
         lastBallRadius = ArenaRules.ballRadius
     }
@@ -234,11 +246,11 @@ public final class ArenaScene: SKScene {
                                                  width: radius * 2, height: radius * 2),
                                transform: nil)
         if let halo = ballNode.childNode(withName: "halo") as? SKShapeNode {
-            let r = radius * 2.6
+            let r = radius * 1.8
             halo.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2),
                                transform: nil)
         }
-        trailNode.lineWidth = radius * 1.1
+        trailNode.lineWidth = radius * 0.85
         lastBallRadius = ArenaRules.ballRadius
     }
 
@@ -407,7 +419,8 @@ public final class ArenaScene: SKScene {
 
     private func concede(player index: Int) {
         guard state.lives.indices.contains(index) else { return }
-        state.lives[index] -= 1
+        state.lives[index] = max(0, state.lives[index] - 1)
+        onLivesChanged?(state.lives)
 
         goalNodes[index]?.run(.sequence([
             .scale(to: 1.6, duration: 0.1),
@@ -435,15 +448,26 @@ public final class ArenaScene: SKScene {
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first else { return }
-        drawnPoints = [viewport.world(touch.location(in: self))]
+        let start = viewport.world(touch.location(in: self))
+        drawnPoints = [start]
+
+        // U sdílené obrazovky určí vlastníka to, u které branky hráč kreslí.
+        drawingOwner = sharedScreen ? ownerNearest(to: start) : localPlayer
 
         let node = SKShapeNode()
         node.strokeColor = SKColor(white: 1, alpha: 0.55)
-        node.lineWidth = viewport.length(2.0)
+        node.lineWidth = viewport.length(1.6)
         node.lineCap = .round
         node.zPosition = 6
         addChild(node)
         drawingNode = node
+    }
+
+    /// Hráč, k jehož brance má bod nejblíž — čí polovinu pole hráč brání.
+    private func ownerNearest(to point: Vec2) -> Int {
+        simulation.geometry.goals
+            .min { $0.center.distance(to: point) < $1.center.distance(to: point) }?
+            .ownerIndex ?? localPlayer
     }
 
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -480,8 +504,9 @@ public final class ArenaScene: SKScene {
         guard simplified.count >= 2 else { return }
 
         let kind = StrokeRules.classify(points: simplified)
+        let owner = drawingOwner
         let stroke = Stroke(id: nextStrokeID,
-                            ownerIndex: localPlayer,
+                            ownerIndex: owner,
                             kind: kind,
                             points: simplified,
                             bornAt: state.time,
@@ -491,8 +516,8 @@ public final class ArenaScene: SKScene {
 
         // Na inkoust, který hráč nemá, se čára nenakreslí. Tohle je jediná brzda
         // proti zaplevelení pole čárami.
-        guard state.ink.indices.contains(localPlayer),
-              state.ink[localPlayer].spend(stroke.length) else {
+        guard state.ink.indices.contains(owner),
+              state.ink[owner].spend(stroke.length) else {
             refuseDrawing()
             return
         }

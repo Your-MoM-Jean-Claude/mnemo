@@ -52,18 +52,18 @@ public enum ArenaRules {
 
     /// Šířka branky — **v milimetrech, ne v procentech hrany.**
     /// Kdyby se měřila poměrem, měl by hráč s větším telefonem větší branku.
-    public static let goalWidth: Double = 46
+    public static var goalWidth: Double = 32
 
     /// Poloměr kuličky (mm). Fyzická velikost, takže na každém telefonu
     /// vypadá stejně velká. Menší = elegantnější, hůř se brání.
     ///
     /// `var`, ne `let`: ladicí panel v God View jím hýbe za běhu, aby se feel
     /// dal doladit bez nového buildu. Až se čísla usadí, dají se zase zamknout.
-    public static var ballRadius: Double = 4.2
+    public static var ballRadius: Double = 3.0
 
     /// Jak hluboko můžou zuby zdi zajet dovnitř hřiště (mm). Odtud pramení
     /// nepředvídatelnost odrazů. `var` kvůli ladicímu panelu (viz `ballRadius`).
-    public static var wallJag: ClosedRange<Double> = 2...7
+    public static var wallJag: ClosedRange<Double> = 1.5...4.5
 
     /// Jak dlouhý je jeden úsek zdi mezi dvěma zuby (mm). Delší = klidnější,
     /// čistší tvar.
@@ -91,14 +91,14 @@ public enum ArenaRules {
     /// **Pozor na měřítko.** Hřiště není monitor — dva telefony na stole měří
     /// dohromady jako dlaň. Kulička začíná klidně a v čase nabírá sílu (ramp).
     /// `var` kvůli ladicímu panelu (viz `ballRadius`).
-    public static var launchSpeed: Double = 240
+    public static var launchSpeed: Double = 150
 
     /// O kolik kulička zrychluje sama od sebe (mm/s za sekundu výměny).
     /// Tohle dává ten pocit „nabírá na síle" — čím dýl se hraje, tím ostřejší hra.
-    public static var rampPerSecond: Double = 34
+    public static var rampPerSecond: Double = 20
 
     /// Strop, kam až ji vyžene sám ramp (mm/s). Rychlejší pak už jen svod (rail).
-    public static var rallyMaxSpeed: Double = 620
+    public static var rallyMaxSpeed: Double = 430
 
     /// Strop rychlosti (mm/s). Nad ním by hra přestala být hratelná
     /// a fyzika by začala prolétávat zdmi.

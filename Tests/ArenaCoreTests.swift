@@ -322,6 +322,23 @@ final class SimulationTests: XCTestCase {
                              "Kulička zůstala trčet")
     }
 
+    /// Čára je jednorázová — po dotyku kuličky zmizí. Podmínka od uživatele.
+    func testStrokeVanishesOnContact() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center, velocity: Vec2(200, 0))
+
+        let hit = state.ball.position + Vec2(6, 0)
+        state.strokes = [Stroke(id: 42, ownerIndex: 0, kind: .bounce,
+                                points: [hit + Vec2(0, -25), hit + Vec2(0, 25)],
+                                bornAt: 0, lifetime: 30)]
+
+        XCTAssertEqual(state.strokes.count, 1)
+        for _ in 0..<15 {
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertTrue(state.strokes.isEmpty, "Čára po dotyku kuličky nezmizela")
+    }
+
     /// Svod má kuličku zrychlit — je to útočný nástroj.
     func testRailBoostsTheBall() {
         var (simulation, state) = makeGame()

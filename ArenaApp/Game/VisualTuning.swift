@@ -8,5 +8,5 @@ public enum VisualTuning {
     public static var glowScale: Double = 1.0
 
     /// Délka kometí stopy za kuličkou (počet posledních poloh).
-    public static var trailLength: Int = 14
+    public static var trailLength: Int = 9
 }

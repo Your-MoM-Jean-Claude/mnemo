@@ -177,8 +177,12 @@ public struct Simulation {
             events.append(.bouncedOffWall(at: hit.point, speed: state.ball.speed))
         }
 
-        // …a pak hráčovy čáry.
+        // …a pak hráčovy čáry. Čára je **jednorázová**: jakmile se jí kulička
+        // dotkne, odrazí ji (nebo sveze) a hned mizí. Proto je kreslení volba,
+        // ne trvalá bariéra.
+        var consumed: Set<UInt64> = []
         for stroke in state.strokes {
+            if consumed.contains(stroke.id) { continue }
             for segment in stroke.segments {
                 guard let hit = contact(ball: state.ball, segment: segment) else { continue }
 
@@ -200,8 +204,12 @@ public struct Simulation {
                     state.ball.velocity = heading * min(boosted, StrokeRules.railMaxSpeed)
                     events.append(.railed(at: hit.point, strokeID: stroke.id))
                 }
+
+                consumed.insert(stroke.id)
+                break   // čára je spotřebovaná, další její segmenty neřeš
             }
         }
+        state.strokes.removeAll { consumed.contains($0.id) }
     }
 
     private struct Contact {

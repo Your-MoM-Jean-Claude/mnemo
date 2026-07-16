@@ -1,0 +1,134 @@
+import SwiftUI
+import SpriteKit
+import ArenaCore
+
+/// Hratelný zápas pro dva — zatím na **jednom sdíleném telefonu** (síť mezi
+/// dvěma přístroji přijde, až budou k dispozici dva). Telefon leží mezi hráči,
+/// každý brání svou hranu a kreslí na své polovině. Kdo dostane tři góly, prohrál.
+///
+/// Běží tu stejná scéna jako v God View, jen se scoringem (`sandbox: false`)
+/// a s rozdělením kreslení podle poloviny pole (`sharedScreen: true`).
+struct MatchScreen: View {
+
+    let phone: PhoneModel
+
+    private static let startingLives = 3
+
+    @State private var box = MatchSceneBox()
+    @State private var lives: [Int] = [startingLives, startingLives]
+    @State private var winner: Int? = nil
+    @State private var matchRev = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                SpriteView(scene: scene(size: geometry.size), options: [.ignoresSiblingOrder])
+                    .id(matchRev)
+                    .ignoresSafeArea()
+
+                VStack {
+                    livesRow(player: 1)             // horní hráč
+                        .rotationEffect(.degrees(180))
+                        .padding(.top, 14)
+                    Spacer()
+                    livesRow(player: 0)             // dolní hráč
+                        .padding(.bottom, 14)
+                }
+
+                if let winner {
+                    gameOver(winner: winner)
+                }
+            }
+        }
+        .background(.black)
+    }
+
+    // MARK: - Skóre
+
+    private func livesRow(player: Int) -> some View {
+        let remaining = lives.indices.contains(player) ? lives[player] : 0
+        return HStack(spacing: 7) {
+            ForEach(0..<Self.startingLives, id: \.self) { i in
+                Circle()
+                    .fill(i < remaining
+                          ? Color(red: 1, green: 0.85, blue: 0.55)
+                          : .white.opacity(0.14))
+                    .frame(width: 9, height: 9)
+            }
+        }
+    }
+
+    private func gameOver(winner: Int) -> some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 18) {
+                Text("Hráč \(winner + 1) vyhrál")
+                    .font(.system(size: 24, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                Button {
+                    restart()
+                } label: {
+                    Label("Znovu", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 13)
+                        .background(.white, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+            }
+        }
+    }
+
+    // MARK: - Scéna
+
+    private func restart() {
+        lives = [Self.startingLives, Self.startingLives]
+        winner = nil
+        matchRev += 1
+    }
+
+    private func scene(size: CGSize) -> ArenaScene {
+        let key = "\(matchRev)-\(Int(size.width))x\(Int(size.height))"
+        if box.key != key || box.scene == nil {
+            box.scene = makeScene(size: size)
+            box.key = key
+        }
+        return box.scene!
+    }
+
+    private func makeScene(size: CGSize) -> ArenaScene {
+        let phones = [phone, phone]
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        let geometry = ArenaBuilder.build(table: table, seed: UInt64.random(in: 1...999_999))
+
+        let ball = Ball(position: table.bounds.center,
+                        velocity: Vec2(0.35, 0.94).normalized * ArenaRules.launchSpeed)
+
+        let scene = ArenaScene(size: size)
+        scene.configure(table: table,
+                        geometry: geometry,
+                        state: GameState(ball: ball,
+                                         playerCount: 2,
+                                         livesEach: Self.startingLives),
+                        viewport: .god(table: table, screenSize: size, padding: 26),
+                        localPlayer: 0,
+                        isAuthoritative: true,
+                        sandbox: false,
+                        sharedScreen: true)
+
+        scene.onLivesChanged = { newLives in
+            lives = newLives
+            if let dead = newLives.firstIndex(of: 0) {
+                winner = (dead == 0) ? 1 : 0
+                box.scene?.isPaused = true
+            }
+        }
+        return scene
+    }
+}
+
+/// Drží živou instanci scény přes překreslení SwiftUI (viz `SceneBox` v God View).
+final class MatchSceneBox {
+    var scene: ArenaScene?
+    var key: String = ""
+}
