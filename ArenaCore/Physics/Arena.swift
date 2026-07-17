@@ -24,46 +24,52 @@ public struct Goal: Equatable, Codable, Sendable {
 /// Statická geometrie arény: zdi, ostrov, branky. Vygeneruje se ze seedu,
 /// takže všem zařízením vyjde úplně stejná.
 public struct ArenaGeometry: Equatable, Codable, Sendable {
+    /// Zubaté zdi zatlačené dovnitř — dělají nepředvídatelné odrazy. **Vykreslují se.**
     public let walls: [Segment]
+
+    /// Rovný obvod přesně na hraně hřiště (s otvory pro branky). Neviditelná
+    /// záchytná zeď za zubatými: kdyby se kulička protlačila zubatou zdí
+    /// (tunelování v ostrém rohu), tady se vždy odrazí a z arény neuteče.
+    /// **Nevykresluje se** — je jen pro kolize.
+    public let boundary: [Segment]
+
     public let island: [Segment]
     public let goals: [Goal]
     public let bounds: Rect
 
     /// Jak blízko k brance se musí kulička dostat, aby se zpomalil čas (mm).
-    ///
-    /// **Nesmí to být pevná konstanta.** Duelová aréna je vysoká jen ~136 mm,
-    /// takže pevných 95 mm by pokrylo i její střed a hra by běžela v trvalém
-    /// zpomalení. Dosah se proto počítá z toho, jak je aréna doopravdy velká.
+    /// Počítá se z velikosti arény, ne pevně — jinak by v malé aréně pokryl i střed.
     public let slowMotionRadius: Double
 
-    public init(walls: [Segment], island: [Segment], goals: [Goal],
-                bounds: Rect, slowMotionRadius: Double) {
+    public init(walls: [Segment], boundary: [Segment], island: [Segment],
+                goals: [Goal], bounds: Rect, slowMotionRadius: Double) {
         self.walls = walls
+        self.boundary = boundary
         self.island = island
         self.goals = goals
         self.bounds = bounds
         self.slowMotionRadius = slowMotionRadius
     }
 
-    public var allStaticSegments: [Segment] { walls + island }
+    public var allStaticSegments: [Segment] { walls + boundary + island }
 }
 
 public enum ArenaRules {
 
     /// Šířka branky — **v milimetrech, ne v procentech hrany.**
     /// Kdyby se měřila poměrem, měl by hráč s větším telefonem větší branku.
-    public static var goalWidth: Double = 32
+    public static var goalWidth: Double = 22
 
     /// Poloměr kuličky (mm). Fyzická velikost, takže na každém telefonu
     /// vypadá stejně velká. Menší = elegantnější, hůř se brání.
     ///
     /// `var`, ne `let`: ladicí panel v God View jím hýbe za běhu, aby se feel
     /// dal doladit bez nového buildu. Až se čísla usadí, dají se zase zamknout.
-    public static var ballRadius: Double = 3.0
+    public static var ballRadius: Double = 2.1
 
     /// Jak hluboko můžou zuby zdi zajet dovnitř hřiště (mm). Odtud pramení
     /// nepředvídatelnost odrazů. `var` kvůli ladicímu panelu (viz `ballRadius`).
-    public static var wallJag: ClosedRange<Double> = 1.5...4.5
+    public static var wallJag: ClosedRange<Double> = 1...3
 
     /// Jak dlouhý je jeden úsek zdi mezi dvěma zuby (mm). Delší = klidnější,
     /// čistší tvar.
@@ -90,19 +96,46 @@ public enum ArenaRules {
     ///
     /// **Pozor na měřítko.** Hřiště není monitor — dva telefony na stole měří
     /// dohromady jako dlaň. Kulička začíná klidně a v čase nabírá sílu (ramp).
-    /// `var` kvůli ladicímu panelu (viz `ballRadius`).
-    public static var launchSpeed: Double = 150
+    /// Základní (nejpomalejší) rychlost kuličky (mm/s). Takhle pomalu jede
+    /// celou úvodní fázi. `var` kvůli ladicímu panelu.
+    public static var launchSpeed: Double = 90
 
-    /// O kolik kulička zrychluje sama od sebe (mm/s za sekundu výměny).
-    /// Tohle dává ten pocit „nabírá na síle" — čím dýl se hraje, tím ostřejší hra.
-    public static var rampPerSecond: Double = 20
+    /// Jak dlouho kulička jede úplně pomalu, než začne zrychlovat (s).
+    public static var rampHoldSeconds: Double = 90
 
-    /// Strop, kam až ji vyžene sám ramp (mm/s). Rychlejší pak už jen svod (rail).
-    public static var rallyMaxSpeed: Double = 430
+    /// Za jak dlouho přibude jeden krok rychlosti (+25 % základu), v sekundách.
+    public static var rampWindowSeconds: Double = 120
+
+    /// O kolik základní rychlosti přidá každý krok rampu.
+    public static let rampStepFraction: Double = 0.25
+
+    /// Kam až ramp dojede (násobek základní rychlosti). Rychlejší pak už jen svod.
+    public static let rampMaxMultiplier: Double = 3.0
 
     /// Strop rychlosti (mm/s). Nad ním by hra přestala být hratelná
     /// a fyzika by začala prolétávat zdmi.
     public static var maxSpeed: Double = 900
+
+    /// Pauza výhozu (s): po gólu i na začátku zápasu kulička stojí na středu
+    /// a prstenec odpočítává start. Hráči se nadechnou, přečtou skóre a můžou
+    /// si předkreslit obranu. `var` kvůli ladicímu panelu (viz `ballRadius`).
+    public static var serveFreezeSeconds: Double = 1.2
+
+    /// Cílová rychlost výměny podle toho, jak dlouho už běží (rozpis rychlosti).
+    ///
+    /// Prvních `rampHoldSeconds` sekund jede kulička základní rychlostí. Pak
+    /// lineárně přibývá +25 % základu za každé `rampWindowSeconds` — plynule,
+    /// ne skokem. `scale` je pro dočasné efekty (např. „zpomal na 8 s").
+    public static func rallyTargetSpeed(elapsed: Double, scale: Double = 1) -> Double {
+        let multiplier: Double
+        if elapsed <= rampHoldSeconds {
+            multiplier = 1
+        } else {
+            let steps = (elapsed - rampHoldSeconds) / rampWindowSeconds
+            multiplier = min(rampMaxMultiplier, 1 + rampStepFraction * steps)
+        }
+        return launchSpeed * multiplier * scale
+    }
 }
 
 public enum ArenaBuilder {
@@ -118,17 +151,57 @@ public enum ArenaBuilder {
         var rng = DeterministicRandom(seed: seed)
 
         let goals = table.seats.map { makeGoal(seat: $0, bounds: table.bounds) }
-        let walls = makeWalls(bounds: table.bounds,
-                              goals: sealGoals ? [] : goals,
-                              rng: &rng)
+        let openGoals = sealGoals ? [] : goals
+        let walls = makeWalls(bounds: table.bounds, goals: openGoals, rng: &rng)
+        let boundary = straightBoundary(bounds: table.bounds, goals: openGoals)
         let island = table.island.map { makeIsland($0, rng: &rng) } ?? []
 
         return ArenaGeometry(walls: walls,
+                             boundary: boundary,
                              island: island,
                              goals: goals,
                              bounds: table.bounds,
                              slowMotionRadius: slowMotionRadius(goals: goals,
                                                                 center: table.bounds.center))
+    }
+
+    /// Rovný obvod přesně na hraně stolu, přerušený jen v brankách.
+    ///
+    /// Neviditelná záchytná zeď za zubatými zdmi. Zubaté zdi jsou zatlačené
+    /// dovnitř hřiště, takže mezi nimi a skutečnou hranou vznikají „kapsy",
+    /// kterými se malá kulička v ostrém rohu občas protlačí ven. Tenhle rovný
+    /// obvod na samé hraně ji tam vždycky zastaví — pole je proto těsné pro
+    /// jakoukoli velikost kuličky, aniž bychom zubatým zdem brali divokost.
+    private static func straightBoundary(bounds: Rect, goals: [Goal]) -> [Segment] {
+        let corners = [
+            Vec2(bounds.minX, bounds.minY),
+            Vec2(bounds.maxX, bounds.minY),
+            Vec2(bounds.maxX, bounds.maxY),
+            Vec2(bounds.minX, bounds.maxY),
+        ]
+
+        var segments: [Segment] = []
+
+        for index in 0..<4 {
+            let start = corners[index]
+            let end = corners[(index + 1) % 4]
+            let edge = Segment(start, end)
+
+            // Projdi hranu od 0 do 1 a vynech úseky, kde je branka.
+            var cursor = 0.0
+            for gap in gaps(on: edge, goals: goals) {
+                if gap.lowerBound > cursor {
+                    segments.append(Segment(start + (end - start) * cursor,
+                                            start + (end - start) * gap.lowerBound))
+                }
+                cursor = max(cursor, gap.upperBound)
+            }
+            if cursor < 1 {
+                segments.append(Segment(start + (end - start) * cursor, end))
+            }
+        }
+
+        return segments
     }
 
     /// Dosah zpomalení podle skutečné velikosti arény.

@@ -5,7 +5,8 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-13 — den 1. Jádro hry hotové, ověřené testy.**
+**Poslední aktualizace: 2026-07-17 — hratelnost duelu dotažená (výhoz, multitouch,
+inkoust vidět), neonový vizuál, rozpis rychlosti. 28 testů zelených.**
 
 ---
 
@@ -47,14 +48,47 @@ hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dok
   uprostřed), **Kříž** (4, souvislý, ale ne úplně férový).
 - `Physics/Random.swift` — deterministický RNG. Host pošle seed, všem vyjde
   identická aréna. Geometrie se po síti neposílá.
-- `Physics/Arena.swift` — zubaté zdi, ostrov, branky. Branka je **46 mm** —
+- `Physics/Arena.swift` — zubaté zdi, ostrov, branky. Branka je **22 mm** —
   fyzicky, ne procentem hrany, jinak by měl větší telefon větší branku.
 - `Physics/Stroke.swift` — čáry hráče. Typ se **pozná z tvaru tahu**, ne z tlačítka:
   rovný → odraz, zahnutý → svod. Inkoust 220 mm, dobíjí 3,5 mm/s (plná zásoba
   přes minutu). Čára vydrží 7 s a vybledne.
 - `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
 
-## Testy — 22, všechny procházejí
+## Novinky 16.–17. 7.
+
+**Fyzika a pravidla (ArenaCore):**
+- **Rozpis rychlosti místo lineárního rampu:** základní rychlost 90 mm/s po celou
+  pomalou fázi (90 s), pak +25 % základu každých 120 s, strop 3×. Vše v ladicím
+  panelu. `speedScale` ve stavu = háček pro budoucí power-upy.
+- **Záchytná zeď (`geometry.boundary`):** neviditelný rovný obvod přesně na hraně
+  stolu (s dírami jen v brankách). Zubaté zdi jsou zatlačené dovnitř a v ostrém
+  rohu se malá kulička uměla protlačit — teď ji vždy chytí obvod.
+- **Výhoz (`serveUntil`):** po gólu i na startu zápasu kulička 1,2 s stojí,
+  prstenec odpočítává, kulička tepe. Inkoust se mezitím dobíjí a čáry stárnou —
+  předkreslit obranu je legální. Rozpis rychlosti se během výhozu nerozjíždí.
+- Kulička 2,1 mm, branka 22 mm, zuby zdí 1–3 mm (vše menší a čitelnější).
+
+**Hratelnost duelu (ArenaApp):**
+- **Multitouch kreslení:** každý prst = vlastní tah (slovník podle `UITouch`).
+  Dřív bral jen první prst — na sdíleném telefonu kreslí oba hráči naráz a druhý
+  tah se ztrácel. K tomu zapnuté `isMultipleTouchEnabled` (bez něj iOS druhý
+  prst vůbec nepošle).
+- **Ukazatel inkoustu:** zářivá linka před brankou každého hráče, ubývá ke středu,
+  pod 25 % zoranžoví, při odmítnutém tahu červeně blikne (spolu s tahem).
+- Na sdíleném telefonu jsou „moje" **obě** branky (obě jasné, obě dýchají).
+- Náhodný směr prvního rozehrání (pevný směr zvýhodňoval stejného hráče).
+- Nápis vítěze čitelný z obou stran stolu.
+- Haptika: lehký tik při odrazu od čáry, střední při svodu, těžký při gólu.
+- Otřes hřiště při gólu (posuny se sčítají na nulu); jiskry a efekty žijí
+  ve `worldNode`, viněta a HUD se netřesou.
+- Guard proti dělení nulou v `alarm` (slow-mo posuvník na 1,0 dával NaN).
+
+**Vizuál (ze 16. 7., dotaženo):** neonové zdi ve 3 vrstvách bloomu, gradientová
+podlaha s jemnou mřížkou a zářivým rimem, lesklá kulička s kometím ohonem
+zužujícím se do špičky, rudá viněta „nebezpečí" u branky, sloupky branek.
+
+## Testy — 28, všechny procházejí
 
 ```
 .\tools\swift-env.ps1 test

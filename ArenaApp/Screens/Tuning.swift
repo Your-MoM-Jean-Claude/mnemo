@@ -13,14 +13,17 @@ final class Tuning: ObservableObject {
     @Published var launchSpeed: Double = ArenaRules.launchSpeed {
         didSet { ArenaRules.launchSpeed = launchSpeed }
     }
-    @Published var rampPerSecond: Double = ArenaRules.rampPerSecond {
-        didSet { ArenaRules.rampPerSecond = rampPerSecond }
+    @Published var rampHold: Double = ArenaRules.rampHoldSeconds {
+        didSet { ArenaRules.rampHoldSeconds = rampHold }
     }
-    @Published var rallyMaxSpeed: Double = ArenaRules.rallyMaxSpeed {
-        didSet { ArenaRules.rallyMaxSpeed = rallyMaxSpeed }
+    @Published var rampWindow: Double = ArenaRules.rampWindowSeconds {
+        didSet { ArenaRules.rampWindowSeconds = rampWindow }
     }
     @Published var slowMotion: Double = ArenaRules.slowMotionScale {
         didSet { ArenaRules.slowMotionScale = slowMotion }
+    }
+    @Published var servePause: Double = ArenaRules.serveFreezeSeconds {
+        didSet { ArenaRules.serveFreezeSeconds = servePause }
     }
     @Published var ballRadius: Double = ArenaRules.ballRadius {
         didSet { ArenaRules.ballRadius = ballRadius }
@@ -38,8 +41,8 @@ final class Tuning: ObservableObject {
     /// Textový výpis všech hodnot — pro tlačítko „Zkopírovat".
     var summary: String {
         String(format:
-            "launchSpeed=%.0f rampPerSecond=%.0f rallyMaxSpeed=%.0f slowMotionScale=%.2f ballRadius=%.1f wallJag=%.0f glowScale=%.2f",
-            launchSpeed, rampPerSecond, rallyMaxSpeed, slowMotion, ballRadius, wallJag, glow)
+            "launchSpeed=%.0f rampHoldSeconds=%.0f rampWindowSeconds=%.0f slowMotionScale=%.2f serveFreezeSeconds=%.1f ballRadius=%.1f wallJag=%.0f glowScale=%.2f",
+            launchSpeed, rampHold, rampWindow, slowMotion, servePause, ballRadius, wallJag, glow)
     }
 
     func copyToClipboard() {
@@ -62,13 +65,14 @@ struct TuningPanel: View {
             ScrollView {
                 VStack(spacing: 22) {
                     group("Pohyb kuličky") {
-                        slider("Rychlost startu", $tuning.launchSpeed, 120...400, "%.0f")
-                        slider("Zrychlování", $tuning.rampPerSecond, 0...80, "%.0f")
-                        slider("Strop výměny", $tuning.rallyMaxSpeed, 300...900, "%.0f")
+                        slider("Základní rychlost", $tuning.launchSpeed, 40...300, "%.0f")
+                        slider("Pomalá fáze (s)", $tuning.rampHold, 0...180, "%.0f")
+                        slider("Krok náběhu (s)", $tuning.rampWindow, 30...240, "%.0f")
                     }
                     group("Cit hry") {
                         slider("Slow-mo u branky", $tuning.slowMotion, 0.1...1.0, "%.2f")
-                        slider("Velikost kuličky", $tuning.ballRadius, 2.5...8.0, "%.1f")
+                        slider("Pauza výhozu (s)", $tuning.servePause, 0...3.0, "%.1f")
+                        slider("Velikost kuličky", $tuning.ballRadius, 1.5...6.0, "%.1f")
                     }
                     group("Vzhled") {
                         slider("Záře", $tuning.glow, 0...2.5, "%.2f")

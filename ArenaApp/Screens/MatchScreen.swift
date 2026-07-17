@@ -61,10 +61,17 @@ struct MatchScreen: View {
     private func gameOver(winner: Int) -> some View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(spacing: 18) {
-                Text("Hráč \(winner + 1) vyhrál")
-                    .font(.system(size: 24, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+
+            // Telefon leží mezi hráči — výsledek se píše oběma směry,
+            // ať ho nikdo nečte vzhůru nohama.
+            VStack {
+                winnerLabel(winner)
+                    .rotationEffect(.degrees(180))
+                    .padding(.top, 60)
+                Spacer()
+                winnerLabel(winner)
+                    .padding(.bottom, 8)
+
                 Button {
                     restart()
                 } label: {
@@ -75,8 +82,15 @@ struct MatchScreen: View {
                         .background(.white, in: Capsule())
                         .foregroundStyle(.black)
                 }
+                .padding(.bottom, 60)
             }
         }
+    }
+
+    private func winnerLabel(_ winner: Int) -> some View {
+        Text("Hráč \(winner + 1) vyhrál")
+            .font(.system(size: 24, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white)
     }
 
     // MARK: - Scéna
@@ -101,15 +115,22 @@ struct MatchScreen: View {
         let table = TableBuilder.build(layout: .duel, phones: phones)
         let geometry = ArenaBuilder.build(table: table, seed: UInt64.random(in: 1...999_999))
 
+        // První rozehrání losem — pevný směr by pokaždé zvýhodnil stejného hráče.
+        let dx: Double = Bool.random() ? 0.35 : -0.35
+        let dy: Double = Bool.random() ? 0.94 : -0.94
         let ball = Ball(position: table.bounds.center,
-                        velocity: Vec2(0.35, 0.94).normalized * ArenaRules.launchSpeed)
+                        velocity: Vec2(dx, dy).normalized * ArenaRules.launchSpeed)
+
+        var state = GameState(ball: ball,
+                              playerCount: 2,
+                              livesEach: Self.startingLives)
+        // I první míč začíná výhozem — hráči stihnou položit prsty na sklo.
+        state.serveUntil = ArenaRules.serveFreezeSeconds
 
         let scene = ArenaScene(size: size)
         scene.configure(table: table,
                         geometry: geometry,
-                        state: GameState(ball: ball,
-                                         playerCount: 2,
-                                         livesEach: Self.startingLives),
+                        state: state,
                         viewport: .god(table: table, screenSize: size, padding: 26),
                         localPlayer: 0,
                         isAuthoritative: true,

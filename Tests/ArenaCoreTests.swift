@@ -290,21 +290,63 @@ final class SimulationTests: XCTestCase {
         }
     }
 
-    /// Kulička musí v čase nabírat sílu, ne zpomalovat. Regrese na hlavní
-    /// stížnost z prvního živého testu.
-    func testBallGainsStrengthOverTime() {
-        var (simulation, state) = makeGame()
-        state.ball = Ball(position: simulation.geometry.bounds.center, velocity: Vec2(180, 40))
-        let speedStart = state.ball.speed
+    /// Rozpis rychlosti podle zadání: dlouho pomalu, pak +25 % základu za okno.
+    func testSpeedScheduleMatchesSpec() {
+        let base = ArenaRules.launchSpeed
+        let hold = ArenaRules.rampHoldSeconds
+        let window = ArenaRules.rampWindowSeconds
 
-        for _ in 0..<600 {   // 10 s
+        // Celou úvodní fázi jede základní rychlostí.
+        XCTAssertEqual(ArenaRules.rallyTargetSpeed(elapsed: 0), base, accuracy: 0.001)
+        XCTAssertEqual(ArenaRules.rallyTargetSpeed(elapsed: hold), base, accuracy: 0.001)
+
+        // Po jednom okně za koncem pomalé fáze je to +25 %.
+        XCTAssertEqual(ArenaRules.rallyTargetSpeed(elapsed: hold + window),
+                       base * 1.25, accuracy: 0.001)
+        // Po dvou oknech +50 %.
+        XCTAssertEqual(ArenaRules.rallyTargetSpeed(elapsed: hold + 2 * window),
+                       base * 1.5, accuracy: 0.001)
+
+        // Efekt (power-up) rychlost škáluje.
+        XCTAssertEqual(ArenaRules.rallyTargetSpeed(elapsed: 0, scale: 0.3),
+                       base * 0.3, accuracy: 0.001)
+    }
+
+    /// Výhoz: kulička stojí, dokud odpočet neskončí, pak vyjede. Rozpis
+    /// rychlosti se během výhozu nesmí rozjet.
+    func testServeFreezeHoldsBallThenReleases() {
+        var (simulation, state) = makeGame()
+        let start = simulation.geometry.bounds.center
+        state.ball = Ball(position: start, velocity: Vec2(ArenaRules.launchSpeed, 0))
+        state.serveUntil = state.time + 0.5
+
+        for _ in 0..<24 {   // 0,4 s — pořád ve výhozu
             _ = simulation.step(&state, dt: 1.0 / 60)
         }
+        XCTAssertLessThan(state.ball.position.distance(to: start), 0.001,
+                          "Kulička se během výhozu pohnula")
+        XCTAssertEqual(state.rallyElapsed, 0, accuracy: 0.001,
+                       "Rozpis rychlosti se rozjel už během výhozu")
 
-        XCTAssertGreaterThan(state.rallySpeed, ArenaRules.launchSpeed,
-                             "Ramp nezvýšil sílu výměny")
-        XCTAssertGreaterThan(state.ball.speed, speedStart,
-                             "Kulička po 10 s nezrychlila")
+        for _ in 0..<30 {   // dalších 0,5 s — odpočet skončil, kulička letí
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertGreaterThan(state.ball.position.distance(to: start), 5,
+                             "Kulička po výhozu nevyjela")
+    }
+
+    /// V pomalé fázi kulička opravdu jede pomalu (na základní rychlosti), ne víc.
+    func testBallStaysSlowDuringHoldPhase() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(ArenaRules.launchSpeed, 0))
+
+        for _ in 0..<600 {   // 10 s — pořád v pomalé fázi
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        // Bez svodu nesmí být rychlejší než základní rychlost (+ malá tolerance).
+        XCTAssertLessThan(state.ball.speed, ArenaRules.launchSpeed * 1.05,
+                          "Kulička v pomalé fázi zrychlila, i když neměla")
     }
 
     /// Kulička se nesmí zaseknout — i když ji postavíme skoro nehybnou do rohu,

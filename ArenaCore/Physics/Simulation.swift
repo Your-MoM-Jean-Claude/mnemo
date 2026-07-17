@@ -32,10 +32,21 @@ public struct GameState: Equatable, Sendable {
     public var ink: [InkTank]
     public var lives: [Int]
 
-    /// Spodní hranice rychlosti kuličky, která v čase roste (ramp). Kulička
-    /// nikdy nejede pomaleji než tohle — proto se nemůže zaseknout — a hranice
-    /// se každou vteřinou zvedá, takže hra „nabírá na síle". Po gólu se resetuje.
+    /// Spodní hranice rychlosti kuličky. Kulička nikdy nejede pomaleji — proto
+    /// se nemůže zaseknout. Roste podle rozpisu (`ArenaRules.rallyTargetSpeed`).
     public var rallySpeed: Double
+
+    /// Jak dlouho běží aktuální výměna (s). Řídí rozpis rychlosti. Reset po gólu.
+    public var rallyElapsed: Double = 0
+
+    /// Dočasný násobek rychlosti pro efekty (např. power-up „zpomal na 8 s" = 0.3).
+    /// Základ pro budoucí ficury; ve výchozím stavu 1.0 = beze změny.
+    public var speedScale: Double = 1
+
+    /// Do kdy (herní čas) je kulička zmražená na výhozu. Inkoust se mezitím
+    /// dobíjí a čáry stárnou — předkreslit si obranu je legitimní příprava.
+    /// 0 = žádný výhoz neběží.
+    public var serveUntil: Double = 0
 
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
@@ -49,8 +60,9 @@ public struct GameState: Equatable, Sendable {
         self.rallySpeed = ArenaRules.launchSpeed
     }
 
-    /// Nová výměna po gólu — síla kuličky zase od klidu.
+    /// Nová výměna po gólu — rychlost zase od úplného začátku rozpisu.
     public mutating func resetRally() {
+        rallyElapsed = 0
         rallySpeed = ArenaRules.launchSpeed
     }
 }
@@ -106,10 +118,22 @@ public struct Simulation {
         let scaled = dt * timeScale(for: state.ball)
         state.time += scaled
 
-        // Ramp běží v reálném čase (ne zpomaleném), ať síla poroste plynule
-        // i během obranného slow-mo u branky.
-        state.rallySpeed = min(ArenaRules.rallyMaxSpeed,
-                               state.rallySpeed + ArenaRules.rampPerSecond * dt)
+        // Výhoz: kulička stojí, dokud odpočet neskončí. Rozpis rychlosti se
+        // nerozjíždí (rallyElapsed stojí), ale inkoust se dobíjí a čáry stárnou,
+        // takže se dá mezitím připravit obrana.
+        if state.time < state.serveUntil {
+            for index in state.ink.indices {
+                state.ink[index].refill(dt: scaled)
+            }
+            state.strokes.removeAll { !$0.isAlive(at: state.time) }
+            return events
+        }
+
+        // Rychlost podle rozpisu: dlouho pomalu, pak plynule přidávat.
+        // Běží v reálném čase (ne zpomaleném), ať náběh drží i během slow-mo.
+        state.rallyElapsed += dt
+        state.rallySpeed = ArenaRules.rallyTargetSpeed(elapsed: state.rallyElapsed,
+                                                       scale: state.speedScale)
 
         for index in state.ink.indices {
             state.ink[index].refill(dt: scaled)
