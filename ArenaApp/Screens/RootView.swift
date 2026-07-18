@@ -174,11 +174,18 @@ private struct ModeView: View {
                 .padding(.bottom, 26)
 
             VStack(spacing: 12) {
-                ModeCard(title: "Duel — 2 hráči",
-                         subtitle: "Jeden telefon mezi vámi. Kdo dostane 3 góly, prohrál.",
-                         icon: "person.2.fill",
+                ModeCard(title: "Duel — kreslení",
+                         subtitle: "Jeden telefon mezi vámi. Rovná čára odrazí, oblouk sveze.",
+                         icon: "scribble.variable",
                          enabled: true) {
-                    MatchScreen(phone: phone)
+                    MatchScreen(phone: phone, controlMode: .draw)
+                }
+
+                ModeCard(title: "Duel — pálky",
+                         subtitle: "Bez kreslení. Prstem kuličku odpaluješ, kam chceš.",
+                         icon: "hand.point.up.left.fill",
+                         enabled: true) {
+                    MatchScreen(phone: phone, controlMode: .paddle)
                 }
 
                 ModeCard(title: "Proti sobě (více telefonů)",

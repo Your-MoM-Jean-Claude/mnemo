@@ -316,6 +316,74 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    /// Branka musí být **díra mezi zdmi**, ne čára vedle zdi. Regrese na
+    /// „zdi nejsou dotažené k brance": v ústí branky nesmí ležet žádný kus
+    /// zdi a zároveň k oběma sloupkům musí zeď doběhnout natěsno.
+    func testGoalIsAGapWithWallsRunningUpToIt() {
+        let (simulation, _) = makeGame()
+        let walls = simulation.geometry.walls
+
+        for goal in simulation.geometry.goals {
+            // Uprostřed ústí nesmí být zeď.
+            for segment in walls {
+                XCTAssertGreaterThan(segment.distance(to: goal.center), 1,
+                                     "Zeď vede přes ústí branky \(goal.ownerIndex)")
+            }
+
+            // K oběma sloupkům musí zeď doběhnout (mezera pod 0,5 mm).
+            for post in [goal.mouth.a, goal.mouth.b] {
+                let nearest = walls
+                    .flatMap { [$0.a, $0.b] }
+                    .map { $0.distance(to: post) }
+                    .min() ?? .infinity
+                XCTAssertLessThan(nearest, 0.5,
+                                  "Zeď nedobíhá ke sloupku branky \(goal.ownerIndex)")
+            }
+        }
+    }
+
+    /// Před brankou je ochranné pásmo, kde se nesmí kreslit — jinak by šlo
+    /// branku prostě zalepit.
+    func testNoDrawZoneGuardsTheGoalMouth() {
+        let (simulation, _) = makeGame()
+        let goals = simulation.geometry.goals
+        let goal = goals[0]
+
+        XCTAssertFalse(ArenaRules.mayDraw(at: goal.center, goals: goals),
+                       "Přímo v brance se kreslit nesmí")
+        XCTAssertFalse(ArenaRules.mayDraw(at: goal.center - goal.outward * 5, goals: goals),
+                       "Těsně před brankou se kreslit nesmí")
+        XCTAssertTrue(ArenaRules.mayDraw(at: simulation.geometry.bounds.center, goals: goals),
+                      "Uprostřed hřiště se kreslit musí dát")
+    }
+
+    /// Odpal prstem: švihnutí pošle kuličku pryč a prodleva brání „nesení"
+    /// kuličky prstem přes hřiště.
+    func testPaddleStrikeSendsBallAwayAndRespectsCooldown() {
+        var (simulation, state) = makeGame()
+        let center = simulation.geometry.bounds.center
+        _ = simulation   // fyzika se tu nekrokuje, jen se odpaluje
+
+        state.time = 10
+        state.ball = Ball(position: center, velocity: Vec2(0, -ArenaRules.launchSpeed))
+
+        // Prst pod kuličkou švihne nahoru.
+        let finger = center - Vec2(0, 4)
+        XCTAssertTrue(simulation.strike(&state, at: finger, motion: Vec2(0, 300)),
+                      "Prst kuličku netrefil, i když byl u ní")
+        XCTAssertGreaterThan(state.ball.velocity.y, 0, "Odpal kuličku neposlal nahoru")
+        XCTAssertGreaterThan(state.ball.speed, ArenaRules.paddleMinSpeed - 0.001)
+
+        // Hned další švih musí prodleva zahodit.
+        XCTAssertFalse(simulation.strike(&state, at: finger, motion: Vec2(0, 300)),
+                       "Prodleva mezi odpaly neplatí")
+
+        // Daleký prst netrefí ani po prodlevě.
+        state.time += ArenaRules.paddleCooldown + 0.1
+        XCTAssertFalse(simulation.strike(&state, at: center + Vec2(80, 0), motion: Vec2(0, 300)),
+                       "Prst trefil kuličku přes půl hřiště")
+    }
+
     /// Rozpis rychlosti podle zadání: dlouho pomalu, pak +25 % základu za okno.
     func testSpeedScheduleMatchesSpec() {
         let base = ArenaRules.launchSpeed

@@ -96,10 +96,17 @@ public enum ArenaRules {
     ///
     /// **Pozor na měřítko.** Hřiště není monitor — dva telefony na stole měří
     /// dohromady jako dlaň. Základní (nejpomalejší) rychlost kuličky; takhle
-    /// pomalu jede celou úvodní fázi. 40 mm/s = přelet duelové arény ~3,5 s —
+    /// pomalu jede celou úvodní fázi. 28 mm/s = přelet duelové arény ~5 s —
     /// schválně extrémně pomalu, hra je o kreslení, ne o reflexech.
     /// `var` kvůli ladicímu panelu.
-    public static var launchSpeed: Double = 40
+    public static var launchSpeed: Double = 28
+
+    /// Ochranné pásmo před brankou (mm): uvnitř nesmí hráč kreslit.
+    ///
+    /// Bez něj stačí zalepit ústí branky čárou natěsno a bránit se nedá
+    /// prohrát. Obrana musí stát dál od branky — pak je kreslení volba
+    /// (kam a kdy), ne mechanické zazdění.
+    public static var noDrawRadius: Double = 15
 
     /// Jak dlouho kulička jede úplně pomalu, než začne zrychlovat (s).
     public static var rampHoldSeconds: Double = 90
@@ -130,6 +137,32 @@ public enum ArenaRules {
     /// …a vlní se nejvýš touhle úhlovou rychlostí (rad/s, ±2°/s).
     /// Deterministické — počítá se z herního času, síť se nerozejde.
     public static let idleWobbleRate: Double = 0.035
+
+    /// Smí tenhle bod patřit hráčově čáře? Před brankou je ochranné pásmo
+    /// (`noDrawRadius`), kde se kreslit nedá — ani vlastní, ani cizí.
+    public static func mayDraw(at point: Vec2, goals: [Goal]) -> Bool {
+        !goals.contains { $0.center.distance(to: point) < noDrawRadius }
+    }
+
+    // MARK: - Pálkovací režim
+
+    /// Dosah prstu při odpalování (mm). Uvnitř téhle vzdálenosti prst kuličku
+    /// trefí — o něco velkorysejší než skutečná bříška prstu, aby se hra
+    /// nezvrhla v hádání pixelů.
+    public static var paddleReach: Double = 11
+
+    /// Jak silně prst kuličku odpálí: násobek rychlosti pohybu prstu.
+    public static var paddlePower: Double = 0.55
+
+    /// Nejnižší rychlost, kterou odpal kuličce dá, i když prst sotva ťukne (mm/s).
+    public static var paddleMinSpeed: Double = 55
+
+    /// Strop odpalu (mm/s) — prudké švihnutí nesmí kuličku vystřelit mimo hru.
+    public static var paddleMaxSpeed: Double = 260
+
+    /// Jak dlouho po odpalu nejde znovu odpálit (s). Bez prodlevy by se dala
+    /// kulička „nést" prstem přes celé hřiště.
+    public static var paddleCooldown: Double = 0.25
 
     /// Cílová rychlost výměny podle toho, jak dlouho už běží (rozpis rychlosti).
     ///
@@ -327,24 +360,43 @@ public enum ArenaBuilder {
         }
         if ts.last! < 1 { ts.append(1) }
 
-        func isInGap(_ t: Double) -> Bool {
-            gaps.contains { $0.contains(t) }
+        // **Okraje branek musí být vrcholy zdi.** Bez nich zeď skončí tam, kam
+        // náhodou padl krok, a mezi zdí a brankou zůstane hluchý kus — branka
+        // pak nevypadá jako díra ve zdi, ale jako čára přilepená vedle.
+        for gap in gaps {
+            ts.append(gap.lowerBound)
+            ts.append(gap.upperBound)
+        }
+        ts = Array(Set(ts.map { min(1, max(0, $0)) })).sorted()
+
+        /// Leží celý úsek mezi dvěma dělicími body uvnitř branky? Rozhoduje
+        /// **střed úseku** — okraje branky jsou totiž samy dělicími body, takže
+        /// test koncových bodů by mezeru přes ústí branky nepoznal a zeď by
+        /// branku zazdila.
+        func spansGap(_ from: Double, _ to: Double) -> Bool {
+            let middle = (from + to) / 2
+            return gaps.contains { $0.contains(middle) }
+        }
+
+        /// Přesně na okraji branky (a v rozích) leží zeď na hraně stolu —
+        /// tam se musí potkat se sloupkem branky, jinak vznikne schod.
+        func isPinnedToEdge(_ t: Double) -> Bool {
+            if t <= 0.001 || t >= 0.999 { return true }
+            return gaps.contains { abs($0.lowerBound - t) < 1e-6 || abs($0.upperBound - t) < 1e-6 }
         }
 
         var segments: [Segment] = []
-        var previous: Vec2? = nil
+        var previous: (point: Vec2, t: Double)? = nil
 
         for t in ts {
             let onEdge = start + (end - start) * t
-            // Rohy nechávám přesně v rohu, jinak by se zeď v rozích rozestoupila.
-            let depth = (t <= 0.001 || t >= 0.999) ? 0 : rng.double(in: ArenaRules.wallJag)
+            let depth = isPinnedToEdge(t) ? 0 : rng.double(in: ArenaRules.wallJag)
             let vertex = onEdge + inward * depth
 
-            if let previous, !isInGap(t), !isInGap(t - 0.001) {
-                segments.append(Segment(previous, vertex))
+            if let previous, !spansGap(previous.t, t) {
+                segments.append(Segment(previous.point, vertex))
             }
-            // Uvnitř branky se zeď přeruší — další úsek začne až za ní.
-            previous = isInGap(t) ? nil : vertex
+            previous = (vertex, t)
         }
 
         return segments

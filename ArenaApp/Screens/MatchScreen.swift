@@ -12,6 +12,9 @@ struct MatchScreen: View {
 
     let phone: PhoneModel
 
+    /// Čím se hraje: kreslení čar, nebo odpalování prstem.
+    var controlMode: ArenaScene.ControlMode = .draw
+
     private static let startingLives = 3
 
     @State private var box = MatchSceneBox()
@@ -119,7 +122,7 @@ struct MatchScreen: View {
     }
 
     private func scene(size: CGSize) -> ArenaScene {
-        let key = "\(matchRev)-\(dailyArena)-\(Int(size.width))x\(Int(size.height))"
+        let key = "\(matchRev)-\(dailyArena)-\(controlMode)-\(Int(size.width))x\(Int(size.height))"
         if box.key != key || box.scene == nil {
             box.scene = makeScene(size: size)
             box.key = key
@@ -153,7 +156,8 @@ struct MatchScreen: View {
                         localPlayer: 0,
                         isAuthoritative: true,
                         sandbox: false,
-                        sharedScreen: true)
+                        sharedScreen: true,
+                        controlMode: controlMode)
 
         scene.onLivesChanged = { newLives in
             lives = newLives

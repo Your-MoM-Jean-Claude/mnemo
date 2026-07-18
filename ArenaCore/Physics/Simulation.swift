@@ -82,6 +82,10 @@ public struct GameState: Equatable, Sendable {
     /// „nudící se" kuličky (`ArenaRules.idleWobble…`).
     public var lastStrokeTouch: Double = 0
 
+    /// Kdy byla kulička naposledy odpálena prstem (herní čas) — hlídá prodlevu
+    /// mezi odpaly, aby se nedala prstem „nést" přes hřiště.
+    public var lastPaddleHit: Double = -100
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -283,6 +287,36 @@ public struct Simulation {
                 return
             }
         }
+    }
+
+    /// Odpal prstem (pálkovací režim). Vrátí `true`, když prst kuličku trefil.
+    ///
+    /// `motion` je pohyb prstu za poslední snímek (mm/s). Směr odpalu míchá
+    /// **kam prst švihl** a **odkud od prstu kulička leží** — švihnutí tak
+    /// určuje směr, ale kulička nikdy neproletí prstem skrz. Slabé ťuknutí
+    /// pošle kuličku pryč od prstu; prudké švihnutí ji vystřelí po švihu.
+    @discardableResult
+    public func strike(_ state: inout GameState, at finger: Vec2, motion: Vec2) -> Bool {
+        guard state.time >= state.lastPaddleHit + ArenaRules.paddleCooldown,
+              state.time >= state.serveUntil else { return false }
+
+        let toBall = state.ball.position - finger
+        guard toBall.length < ArenaRules.paddleReach + state.ball.radius else { return false }
+
+        let away = toBall.length > 1e-6 ? toBall.normalized : -motion.normalized
+        let swing = motion.length
+        let direction = swing > 1e-6
+            ? (away + motion.normalized * 1.4).normalized
+            : away
+
+        let speed = min(ArenaRules.paddleMaxSpeed,
+                        max(ArenaRules.paddleMinSpeed, swing * ArenaRules.paddlePower))
+
+        state.ball.velocity = direction * speed
+        state.lastPaddleHit = state.time
+        state.lastStrokeTouch = state.time   // odpal se počítá jako pozornost
+        state.riding = nil                   // odpal kuličku strhne i ze svodu
+        return true
     }
 
     /// Nedovolí kuličce klesnout pod aktuální sílu výměny. Když skoro stojí

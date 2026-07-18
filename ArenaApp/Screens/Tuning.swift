@@ -25,6 +25,9 @@ final class Tuning: ObservableObject {
     @Published var servePause: Double = ArenaRules.serveFreezeSeconds {
         didSet { ArenaRules.serveFreezeSeconds = servePause }
     }
+    @Published var noDraw: Double = ArenaRules.noDrawRadius {
+        didSet { ArenaRules.noDrawRadius = noDraw }
+    }
     @Published var ballRadius: Double = ArenaRules.ballRadius {
         didSet { ArenaRules.ballRadius = ballRadius }
     }
@@ -41,8 +44,8 @@ final class Tuning: ObservableObject {
     /// Textový výpis všech hodnot — pro tlačítko „Zkopírovat".
     var summary: String {
         String(format:
-            "launchSpeed=%.0f rampHoldSeconds=%.0f rampWindowSeconds=%.0f slowMotionScale=%.2f serveFreezeSeconds=%.1f ballRadius=%.1f wallJag=%.0f glowScale=%.2f",
-            launchSpeed, rampHold, rampWindow, slowMotion, servePause, ballRadius, wallJag, glow)
+            "launchSpeed=%.0f rampHoldSeconds=%.0f rampWindowSeconds=%.0f slowMotionScale=%.2f serveFreezeSeconds=%.1f noDrawRadius=%.0f ballRadius=%.1f wallJag=%.0f glowScale=%.2f",
+            launchSpeed, rampHold, rampWindow, slowMotion, servePause, noDraw, ballRadius, wallJag, glow)
     }
 
     func copyToClipboard() {
@@ -72,6 +75,7 @@ struct TuningPanel: View {
                     group("Cit hry") {
                         slider("Slow-mo u branky", $tuning.slowMotion, 0.1...1.0, "%.2f")
                         slider("Pauza výhozu (s)", $tuning.servePause, 0...3.0, "%.1f")
+                        slider("Zákaz kreslení (mm)", $tuning.noDraw, 0...40, "%.0f")
                         slider("Velikost kuličky", $tuning.ballRadius, 1.5...6.0, "%.1f")
                     }
                     group("Vzhled") {

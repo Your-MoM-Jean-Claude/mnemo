@@ -5,8 +5,26 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-18 (večer) — ekonomika svodů, comeback, vyrážení
-z jízdy, aréna dne, syntetizovaný zvuk + hudba, vlnící se kulička. 34 testů.**
+**Poslední aktualizace: 2026-07-18 (noc) — vizuál přestavěn na „vyfrézovanou
+desku", branka je konečně díra, pálkovací režim, 28 mm/s. 38 testů zelených.**
+
+## Vizuální směr — proč to dřív vypadalo lacině
+
+Aréna byla **soustava svítících čar ve tmě**: nic nemělo plochu, tělo ani
+materiál. Přesně takhle vypadá první pokus v tutoriálu, a proto to působilo
+jako od dítěte. Neonovější/tlustší čáry to nespraví — je potřeba **hmota**.
+
+Nový model: aréna je **vyfrézovaná do desky**.
+- **Rám má tělo** (`buildWallBody`) — každý úsek zdi se vytáhne ven na plochu,
+  ne jen obrys. Na vnitřní hraně tenká světlá linka (lom světla).
+- **Hrací plocha je zapuštěná** — nasvícení od středu, vnitřní stín u hran,
+  vlasová linka na hraně zapuštění.
+- **Kulička je jediný zdroj světla** ve scéně (jediný teplý prvek).
+- **Vinětace** drží oko uprostřed.
+- Barvy z jedné rodiny (studená břidlice) + jeden teplý akcent. Žádná duha.
+
+**Nesahat zpět k „čárám ve tmě".** Když se něco nezdá, přidej hmotu a stín,
+ne další záři.
 
 ---
 
@@ -54,6 +72,25 @@ hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dok
   rovný → odraz, zahnutý → svod. Inkoust 220 mm, dobíjí 3,5 mm/s (plná zásoba
   přes minutu). Čára vydrží 7 s a vybledne.
 - `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
+
+## Novinky 18. 7. noc — třetí dávka
+
+- **Branka je konečně díra.** Dvě chyby najednou: renderer kreslil **čáru přes
+  ústí** (branka pak vypadala jako další zeď) a `jaggedEdge` končil zeď tam,
+  kam padl náhodný krok, takže k brance nedobíhala. Teď jsou okraje branek
+  povinné vrcholy zdi (depth 0, přesně na hraně stolu) a kreslí se jen dva
+  sloupky + světlo vytékající z otvoru. Test `testGoalIsAGapWithWallsRunningUpToIt`
+  hlídá obojí: v ústí není zeď a ke sloupkům dobíhá na < 0,5 mm.
+- **Ochranné pásmo před brankou** (`ArenaRules.noDrawRadius`, 15 mm): tam se
+  nesmí kreslit, jinak by šlo branku prostě zalepit. Vidět jako tečkovaný
+  kruh; při pokusu zajet dovnitř krátce červeně blikne a tah se ukončí.
+- **Obří čísla v pozadí desky:** skóre (alfa 0,05) a inkoust v procentech
+  (alfa 0,16), každé otočené ke svému hráči. Typografie jako součást hřiště.
+- **Pálkovací režim** (`ControlMode.paddle`): místo kreslení se kulička
+  odpaluje prstem. Pod prstem kroužek (dosah 11 mm), směr odpalu míchá švih
+  prstu a stranu, ze které kulička přiletěla, takže neproletí prstem skrz.
+  Prodleva 0,25 s brání „nesení" kuličky. Vlastní karta v menu.
+- **Rychlost 40 → 28 mm/s** (přelet arény ~5 s).
 
 ## Novinky 18. 7. večer — druhá dávka
 
