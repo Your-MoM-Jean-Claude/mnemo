@@ -12,13 +12,14 @@ struct MatchScreen: View {
 
     let phone: PhoneModel
 
-    /// Čím se hraje: kreslení čar, nebo odpalování prstem.
+    /// Čím se hraje: kreslení čar, odpalování prstem, prak, nebo vše dohromady.
     var controlMode: ArenaScene.ControlMode = .draw
 
-    private static let startingLives = 3
+    /// Kolik gólů hráč vydrží, než prohraje. Volí se v menu.
+    var livesEach: Int = 3
 
     @State private var box = MatchSceneBox()
-    @State private var lives: [Int] = [startingLives, startingLives]
+    @State private var lives: [Int] = []
     @State private var winner: Int? = nil
     @State private var matchRev = 0
 
@@ -66,9 +67,9 @@ struct MatchScreen: View {
     // MARK: - Skóre
 
     private func livesRow(player: Int) -> some View {
-        let remaining = lives.indices.contains(player) ? lives[player] : 0
+        let remaining = lives.indices.contains(player) ? lives[player] : livesEach
         return HStack(spacing: 6) {
-            ForEach(0..<Self.startingLives, id: \.self) { i in
+            ForEach(0..<livesEach, id: \.self) { i in
                 Circle()
                     .fill(i < remaining
                           ? Color(red: 1, green: 0.85, blue: 0.55)
@@ -116,7 +117,7 @@ struct MatchScreen: View {
     // MARK: - Scéna
 
     private func restart() {
-        lives = [Self.startingLives, Self.startingLives]
+        lives = [livesEach, livesEach]
         winner = nil
         matchRev += 1
     }
@@ -144,7 +145,7 @@ struct MatchScreen: View {
 
         var state = GameState(ball: ball,
                               playerCount: 2,
-                              livesEach: Self.startingLives)
+                              livesEach: livesEach)
         // I první míč začíná výhozem — hráči stihnou položit prsty na sklo.
         state.serveUntil = ArenaRules.serveFreezeSeconds
 

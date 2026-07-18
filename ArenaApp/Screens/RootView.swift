@@ -11,14 +11,21 @@ struct RootView: View {
     @State private var phone: PhoneModel = DeviceDetector.currentModel()
     @State private var phoneConfirmed = false
     @State private var showingPicker = false
+    @State private var showingTutorial = false
+
+    /// Nápověda naskočí sama jen jednou — podruhé už se otevírá z menu.
+    @AppStorage("tutorialSeen") private var tutorialSeen = false
 
     var body: some View {
         ZStack {
             Backdrop()
 
             if phoneConfirmed {
-                ModeView(phone: phone)
+                ModeView(phone: phone, showingTutorial: $showingTutorial)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    .onAppear {
+                        if !tutorialSeen { showingTutorial = true }
+                    }
             } else {
                 PhoneConfirmView(phone: $phone,
                                  showingPicker: $showingPicker,
@@ -32,6 +39,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $showingPicker) {
             PhonePicker(selection: $phone)
+        }
+        .fullScreenCover(isPresented: $showingTutorial) {
+            TutorialScreen()
         }
     }
 }
@@ -162,6 +172,10 @@ private struct PhonePicker: View {
 
 private struct ModeView: View {
     let phone: PhoneModel
+    @Binding var showingTutorial: Bool
+
+    /// Na kolik gólů se hraje. Krátký zápas je pro odvetu, dlouhý pro drama.
+    @AppStorage("matchGoals") private var goalsToWin = 3
 
     var body: some View {
         VStack(spacing: 0) {
@@ -171,38 +185,44 @@ private struct ModeView: View {
                 .font(.system(size: 12, weight: .heavy, design: .rounded))
                 .tracking(3)
                 .foregroundStyle(.white.opacity(0.45))
-                .padding(.bottom, 26)
+                .padding(.bottom, 18)
+
+            matchLength
+                .padding(.horizontal, 22)
+                .padding(.bottom, 18)
 
             VStack(spacing: 12) {
+                ModeCard(title: "Duel — vše dohromady",
+                         subtitle: "Čáry brání, prak útočí. Nejbohatší způsob hry.",
+                         icon: "sparkles",
+                         enabled: true) {
+                    MatchScreen(phone: phone, controlMode: .combined, livesEach: goalsToWin)
+                }
+
                 ModeCard(title: "Duel — kreslení",
-                         subtitle: "Jeden telefon mezi vámi. Rovná čára odrazí, oblouk sveze.",
+                         subtitle: "Rovná čára odrazí, oblouk sveze.",
                          icon: "scribble.variable",
                          enabled: true) {
-                    MatchScreen(phone: phone, controlMode: .draw)
+                    MatchScreen(phone: phone, controlMode: .draw, livesEach: goalsToWin)
                 }
 
                 ModeCard(title: "Duel — pálky",
                          subtitle: "Bez kreslení. Prstem kuličku odpaluješ, kam chceš.",
                          icon: "hand.point.up.left.fill",
                          enabled: true) {
-                    MatchScreen(phone: phone, controlMode: .paddle)
+                    MatchScreen(phone: phone, controlMode: .paddle, livesEach: goalsToWin)
                 }
 
                 ModeCard(title: "Duel — prak",
                          subtitle: "Přidrž, natáhni, zamiř. Jedna rána, dokud ti kulička neodejde.",
                          icon: "target",
                          enabled: true) {
-                    MatchScreen(phone: phone, controlMode: .sling)
+                    MatchScreen(phone: phone, controlMode: .sling, livesEach: goalsToWin)
                 }
 
                 ModeCard(title: "Proti sobě (více telefonů)",
                          subtitle: "Až budou dva. Přes Wi-Fi, bez internetu.",
                          icon: "iphone.gen3.radiowaves.left.and.right",
-                         enabled: false) { EmptyView() }
-
-                ModeCard(title: "Online",
-                         subtitle: "Přes Game Center, odkudkoli.",
-                         icon: "globe",
                          enabled: false) { EmptyView() }
 
                 ModeCard(title: "God View",
@@ -216,10 +236,43 @@ private struct ModeView: View {
 
             Spacer()
 
-            Text("Síť mezi telefony přijde, až bude co spojovat.")
-                .font(.system(size: 11, design: .rounded))
-                .foregroundStyle(.white.opacity(0.3))
-                .padding(.bottom, 32)
+            Button {
+                showingTutorial = true
+            } label: {
+                Label("Jak se to hraje", systemImage: "questionmark.circle")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            .padding(.bottom, 30)
+        }
+    }
+
+    /// Volba délky zápasu — dva góly na rychlou odvetu, tři na plnou hru.
+    private var matchLength: some View {
+        HStack(spacing: 8) {
+            ForEach([2, 3, 5], id: \.self) { count in
+                Button {
+                    goalsToWin = count
+                } label: {
+                    VStack(spacing: 1) {
+                        Text("\(count)")
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
+                        Text("gólů")
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.45))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(goalsToWin == count ? .white.opacity(0.16) : .white.opacity(0.05),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(goalsToWin == count ? .white.opacity(0.35) : .clear,
+                                          lineWidth: 1)
+                    }
+                }
+                .foregroundStyle(.white)
+            }
         }
     }
 }

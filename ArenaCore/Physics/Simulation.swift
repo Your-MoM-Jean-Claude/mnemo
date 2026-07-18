@@ -23,6 +23,10 @@ public enum GameEvent: Equatable, Sendable {
     case railed(at: Vec2, strokeID: UInt64)
     /// Kulička dojela na konec svodu a vystřelila po tečně.
     case railLaunched(at: Vec2, speed: Double)
+    /// Zlatonka se objevila v aréně.
+    case snitchAppeared(at: Vec2)
+    /// Někdo zlatonku trefil a bere odměnu.
+    case snitchCaught(by: Int?, reward: SnitchReward, at: Vec2)
     case goal(ownerIndex: Int)
 }
 
@@ -90,6 +94,20 @@ public struct GameState: Equatable, Sendable {
     /// telefon. Jeden výstřel na návštěvu — proto se musí mířit, ne mačkat.
     public var slingUsed: [Bool]
 
+    /// Zlatonka a odměna, kterou právě někdo drží.
+    public var snitch = Snitch()
+
+    /// Co odměna dělá s brankou každého hráče. Maže se s každým gólem.
+    public var goalEffects: [GoalEffect]
+
+    /// Kdo drží sérii a kolik gólů po sobě dal. Série zrychluje kuličku.
+    public var streakOwner: Int? = nil
+    public var streakCount: Int = 0
+
+    /// Kdo se kuličky naposledy dotkl (čára, pálka, prak). Podle toho se
+    /// určí střelec, když padne gól — funguje i pro víc než dva hráče.
+    public var lastTouchedBy: Int? = nil
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -100,7 +118,28 @@ public struct GameState: Equatable, Sendable {
         self.ink = Array(repeating: InkTank(), count: playerCount)
         self.lives = Array(repeating: livesEach, count: playerCount)
         self.slingUsed = Array(repeating: false, count: playerCount)
+        self.goalEffects = Array(repeating: GoalEffect(), count: playerCount)
         self.rallySpeed = ArenaRules.launchSpeed
+    }
+
+    /// Zaznamená gól: střelci povyroste série, inkasujícímu spadne na nulu.
+    /// Střelec se bere z posledního doteku; ve dvou hráčích je to prostě
+    /// ten druhý, i když se kulička odrazila jen od zdí.
+    public mutating func recordGoal(concededBy loser: Int) {
+        let scorer = (lastTouchedBy != loser ? lastTouchedBy : nil)
+            ?? (lives.count == 2 ? (loser == 0 ? 1 : 0) : nil)
+
+        if let scorer {
+            streakCount = (streakOwner == scorer) ? streakCount + 1 : 1
+            streakOwner = scorer
+        } else {
+            streakCount = 0
+            streakOwner = nil
+        }
+        if streakOwner == loser {
+            streakCount = 0
+            streakOwner = nil
+        }
     }
 
     /// Nová výměna po gólu — rychlost zase od úplného začátku rozpisu.
@@ -110,6 +149,15 @@ public struct GameState: Equatable, Sendable {
         riding = nil
         lastStrokeTouch = time   // vlnění se počítá od nového rozehrání
         slingUsed = Array(repeating: false, count: slingUsed.count)
+        lastTouchedBy = nil
+
+        // Odměna od zlatonky platí do gólu — teď tedy končí. A zlatonka
+        // se může znovu objevit, až výměna zase chvíli poběží.
+        goalEffects = Array(repeating: GoalEffect(), count: goalEffects.count)
+        snitch = Snitch(isAlive: false, spawnedAt: 0, seed: snitch.seed)
+
+        // Kulička hoří podle rozjeté série.
+        speedScale = ArenaRules.streakScale(streakCount)
     }
 }
 
@@ -141,12 +189,51 @@ public struct Simulation {
         zones.firstIndex { $0.contains(point) }
     }
 
-    /// Statická geometrie pro kolize. V sandboxu přidá i ústí branek, takže
-    /// je pole uzavřené a kulička nikdy nevypadne ven.
+    /// Statická geometrie pro kolize. V sandboxu přidá i celé otvory branek,
+    /// takže je pole uzavřené a kulička nikdy nevypadne ven.
     private var collisionSegments: [Segment] {
         goalsAreSolid
-            ? geometry.allStaticSegments + geometry.goals.map(\.mouth)
+            ? geometry.allStaticSegments + geometry.goals.map(\.hole)
             : geometry.allStaticSegments
+    }
+
+    /// Zástěny, které dozdívají otvor kolem vrat. Otvor ve zdi je vyříznutý
+    /// na největší možnou branku, takže když jsou vrata užší nebo posunutá,
+    /// musí se zbytek zavřít — jinak by kulička utekla vedle branky.
+    private func shutters(_ state: GameState) -> [Segment] {
+        var result: [Segment] = []
+        for goal in geometry.goals {
+            let effect = state.goalEffects.indices.contains(goal.ownerIndex)
+                ? state.goalEffects[goal.ownerIndex]
+                : GoalEffect()
+            let mouth = goal.currentMouth(effect: effect, time: state.time)
+
+            // Otvor i vrata leží na jedné přímce, takže stačí porovnat konce
+            // podél osy a dozdít, co vyčnívá.
+            let axis = goal.along
+            let holeStart = goal.hole.a.dot(axis) < goal.hole.b.dot(axis) ? goal.hole.a : goal.hole.b
+            let holeEnd = holeStart == goal.hole.a ? goal.hole.b : goal.hole.a
+            let mouthStart = mouth.a.dot(axis) < mouth.b.dot(axis) ? mouth.a : mouth.b
+            let mouthEnd = mouthStart == mouth.a ? mouth.b : mouth.a
+
+            if (mouthStart - holeStart).dot(axis) > 0.01 {
+                result.append(Segment(holeStart, mouthStart))
+            }
+            if (holeEnd - mouthEnd).dot(axis) > 0.01 {
+                result.append(Segment(mouthEnd, holeEnd))
+            }
+        }
+        return result
+    }
+
+    /// Vrata všech branek tak, jak právě stojí (s odměnami zlatonky).
+    public func currentGoals(_ state: GameState) -> [(goal: Goal, mouth: Segment)] {
+        geometry.goals.map { goal in
+            let effect = state.goalEffects.indices.contains(goal.ownerIndex)
+                ? state.goalEffects[goal.ownerIndex]
+                : GoalEffect()
+            return (goal, goal.currentMouth(effect: effect, time: state.time))
+        }
     }
 
     /// Jak blízko je kulička nejbližší brance, přepočteno na běh času.
@@ -198,6 +285,7 @@ public struct Simulation {
         }
         state.strokes.removeAll { !$0.isAlive(at: state.time) }
         rechargeSlings(&state)
+        updateSnitch(&state, events: &events)
 
         // Jízda po svodu: kuličku vede čára, ne volný let. Kolize ani góly se
         // neřeší — čáru nakreslil hráč uvnitř hřiště a gól může padnout až po
@@ -225,7 +313,8 @@ public struct Simulation {
             state.ball.position += state.ball.velocity * subDt
 
             // V sandboxu se góly nepočítají — branky jsou zapečetěné jako zeď.
-            if !goalsAreSolid, let goal = goalCrossed(by: state.ball) {
+            if !goalsAreSolid, let goal = goalCrossed(by: state.ball, in: state) {
+                state.recordGoal(concededBy: goal.ownerIndex)
                 events.append(.goal(ownerIndex: goal.ownerIndex))
                 return events
             }
@@ -315,7 +404,8 @@ public struct Simulation {
     /// určuje směr, ale kulička nikdy neproletí prstem skrz. Slabé ťuknutí
     /// pošle kuličku pryč od prstu; prudké švihnutí ji vystřelí po švihu.
     @discardableResult
-    public func strike(_ state: inout GameState, at finger: Vec2, motion: Vec2) -> Bool {
+    public func strike(_ state: inout GameState, at finger: Vec2, motion: Vec2,
+                       player: Int? = nil) -> Bool {
         guard state.time >= state.lastPaddleHit + ArenaRules.paddleCooldown,
               state.time >= state.serveUntil else { return false }
 
@@ -335,7 +425,45 @@ public struct Simulation {
         state.lastPaddleHit = state.time
         state.lastStrokeTouch = state.time   // odpal se počítá jako pozornost
         state.riding = nil                   // odpal kuličku strhne i ze svodu
+        state.lastTouchedBy = player ?? zoneOwner(of: finger)
         return true
+    }
+
+    // MARK: - Zlatonka
+
+    /// Objeví zlatonku, když výměna dost dlouho drží, a řeší její trefu.
+    ///
+    /// Odměnu bere ten, kdo se kuličky naposledy dotkl. Když se nikdo nedotkl
+    /// (kulička jen lítala mezi zdmi), odměna propadne — zlatonka je za hru,
+    /// ne za čekání.
+    private func updateSnitch(_ state: inout GameState, events: inout [GameEvent]) {
+        guard !state.snitch.isAlive else {
+            let position = state.snitch.position(at: state.time, in: geometry.bounds)
+            let reach = ArenaRules.snitchRadius + state.ball.radius
+            guard position.distance(to: state.ball.position) < reach else { return }
+
+            state.snitch.isAlive = false
+            guard let winner = state.lastTouchedBy,
+                  state.goalEffects.indices.contains(winner) else { return }
+
+            let reward = SnitchReward.allCases.randomElement() ?? .wideOpponents
+            let effects = reward.effects
+            for player in state.goalEffects.indices {
+                state.goalEffects[player] = (player == winner) ? effects.mine : effects.others
+            }
+            events.append(.snitchCaught(by: winner, reward: reward, at: position))
+            return
+        }
+
+        // Zlatonka je odměna za vydrženou výměnu — objeví se až po chvíli
+        // a jen jednou za rozehrání.
+        guard state.snitch.spawnedAt == 0,
+              state.rallyElapsed > ArenaRules.snitchAppearsAfter else { return }
+
+        state.snitch.isAlive = true
+        state.snitch.spawnedAt = state.time
+        events.append(.snitchAppeared(
+            at: state.snitch.position(at: state.time, in: geometry.bounds)))
     }
 
     // MARK: - Prak
@@ -360,6 +488,7 @@ public struct Simulation {
         state.slingUsed[player] = true
         state.riding = nil                   // prak kuličku strhne i ze svodu
         state.lastStrokeTouch = state.time
+        state.lastTouchedBy = player
         return true
     }
 
@@ -433,23 +562,24 @@ public struct Simulation {
 
     // MARK: - Gól
 
-    /// Kulička dala gól, když se dostala za ústí branky.
-    private func goalCrossed(by ball: Ball) -> Goal? {
-        geometry.goals.first { goal in
-            let toBall = ball.position - goal.center
+    /// Kulička dala gól, když se dostala za **aktuální** vrata branky
+    /// (tedy tam, kde branka po odměnách od zlatonky opravdu je).
+    private func goalCrossed(by ball: Ball, in state: GameState) -> Goal? {
+        currentGoals(state).first { goal, mouth in
+            let center = (mouth.a + mouth.b) / 2
+            let toBall = ball.position - center
             // Je za čárou branky…
             guard toBall.dot(goal.outward) > 0 else { return false }
             // …a zároveň v jejím rozpětí, ne někde v rohu vedle.
-            let along = goal.outward.perpendicular
-            return abs(toBall.dot(along)) < ArenaRules.goalWidth / 2 + ball.radius
-        }
+            return abs(toBall.dot(goal.along)) < mouth.length / 2 + ball.radius
+        }?.goal
     }
 
     // MARK: - Kolize
 
     private func resolveCollisions(_ state: inout GameState, events: inout [GameEvent]) {
-        // Nejdřív pevná geometrie (v sandboxu i zapečetěné branky)…
-        for segment in collisionSegments {
+        // Nejdřív pevná geometrie plus zástěny kolem pohyblivých vrat…
+        for segment in collisionSegments + shutters(state) {
             guard let hit = contact(ball: state.ball, segment: segment) else { continue }
 
             push(&state.ball, outOf: hit)
@@ -471,6 +601,7 @@ public struct Simulation {
                 push(&state.ball, outOf: hit)
 
                 state.lastStrokeTouch = state.time
+                state.lastTouchedBy = stroke.ownerIndex
 
                 switch stroke.kind {
                 case .bounce:

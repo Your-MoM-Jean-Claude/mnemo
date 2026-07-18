@@ -324,20 +324,20 @@ final class SimulationTests: XCTestCase {
         let walls = simulation.geometry.walls
 
         for goal in simulation.geometry.goals {
-            // Uprostřed ústí nesmí být zeď.
+            // V otvoru nesmí být zeď — vrata se v něm musí umět posunout.
             for segment in walls {
-                XCTAssertGreaterThan(segment.distance(to: goal.center), 1,
-                                     "Zeď vede přes ústí branky \(goal.ownerIndex)")
+                XCTAssertGreaterThan(segment.distance(to: goal.holeCenter), 1,
+                                     "Zeď vede přes otvor branky \(goal.ownerIndex)")
             }
 
-            // K oběma sloupkům musí zeď doběhnout (mezera pod 0,5 mm).
-            for post in [goal.mouth.a, goal.mouth.b] {
+            // K oběma okrajům otvoru musí zeď doběhnout (mezera pod 0,5 mm).
+            for post in [goal.hole.a, goal.hole.b] {
                 let nearest = walls
                     .flatMap { [$0.a, $0.b] }
                     .map { $0.distance(to: post) }
                     .min() ?? .infinity
                 XCTAssertLessThan(nearest, 0.5,
-                                  "Zeď nedobíhá ke sloupku branky \(goal.ownerIndex)")
+                                  "Zeď nedobíhá k okraji otvoru branky \(goal.ownerIndex)")
             }
         }
     }
@@ -381,6 +381,147 @@ final class SimulationTests: XCTestCase {
             }
             XCTAssertTrue(scored, "Do branky \(goalIndex) se nedá dát gól")
         }
+    }
+
+    /// Zástěny: otvor ve zdi je na největší možnou branku, takže když jsou
+    /// vrata užší, musí zbytek otvoru držet. Jinak by kulička utekla vedle
+    /// branky, aniž by padl gól.
+    func testNarrowGoalDoesNotLetTheBallEscapeBesideIt() {
+        var (simulation, state) = makeGame()
+        let goal = simulation.geometry.goals[0]
+
+        // Odměna „moje branka o polovinu menší" — kolem vrat vzniknou zástěny.
+        state.goalEffects[goal.ownerIndex] = GoalEffect(widthScale: 0.5)
+
+        // Miř do místa, kde je teď zástěna (kraj původního otvoru).
+        let offEdge = goal.holeCenter + goal.along * (goal.hole.length * 0.4)
+        state.ball = Ball(position: offEdge - goal.outward * 20,
+                          velocity: goal.outward * 120)
+        let arena = simulation.geometry.bounds.inset(by: -12)
+
+        for _ in 0..<600 {
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .goal = event {
+                    XCTFail("Gól padl mimo zúžená vrata")
+                }
+            }
+            XCTAssertTrue(arena.contains(state.ball.position),
+                          "Kulička utekla vedle zúžené branky na \(state.ball.position)")
+        }
+    }
+
+    /// Rozšířená branka od zlatonky musí být opravdu průchozí i tam, kde
+    /// normální branka nekončí — na to je ve zdi předem velký otvor.
+    func testWidenedGoalScoresBeyondNormalWidth() {
+        var (simulation, state) = makeGame()
+        let goal = simulation.geometry.goals[0]
+        state.goalEffects[goal.ownerIndex] = GoalEffect(widthScale: 2)
+
+        // Bod, který je mimo normální branku, ale uvnitř rozšířené.
+        let offset = ArenaRules.goalWidth * 0.7
+        let target = goal.holeCenter + goal.along * offset
+        state.ball = Ball(position: target - goal.outward * 20,
+                          velocity: goal.outward * 120)
+
+        var scored = false
+        for _ in 0..<600 {
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .goal = event { scored = true }
+            }
+            if scored { break }
+        }
+        XCTAssertTrue(scored, "Rozšířená branka nepustila gól")
+    }
+
+    /// Pojíždějící branka se nesmí vysunout z otvoru — jinak by vznikla díra
+    /// ve zdi, kterou kulička uteče.
+    func testSwayingGoalStaysInsideItsHole() {
+        let (simulation, _) = makeGame()
+        let goal = simulation.geometry.goals[0]
+        let effect = GoalEffect(sway: ArenaRules.goalWidth * 5)   // absurdní rozkmit
+
+        let axis = goal.along
+        let holeMin = min(goal.hole.a.dot(axis), goal.hole.b.dot(axis))
+        let holeMax = max(goal.hole.a.dot(axis), goal.hole.b.dot(axis))
+
+        for tick in 0..<400 {
+            let mouth = goal.currentMouth(effect: effect, time: Double(tick) * 0.05)
+            for end in [mouth.a, mouth.b] {
+                let position = end.dot(axis)
+                XCTAssertGreaterThanOrEqual(position, holeMin - 0.001)
+                XCTAssertLessThanOrEqual(position, holeMax + 0.001)
+            }
+        }
+    }
+
+    /// Zlatonka: objeví se až po chvíli výměny a odměnu bere ten, kdo se
+    /// kuličky naposledy dotkl.
+    func testSnitchAppearsLateAndRewardsLastToucher() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(ArenaRules.launchSpeed, 0))
+
+        // Hned na začátku tam není.
+        _ = simulation.step(&state, dt: 1.0 / 60)
+        XCTAssertFalse(state.snitch.isAlive, "Zlatonka se objevila moc brzy")
+
+        // Po uplynutí čekání se objeví.
+        state.rallyElapsed = ArenaRules.snitchAppearsAfter + 1
+        var appeared = false
+        for event in simulation.step(&state, dt: 1.0 / 60) {
+            if case .snitchAppeared = event { appeared = true }
+        }
+        XCTAssertTrue(appeared, "Zlatonka se neobjevila ani po čekání")
+
+        // Postav kuličku přesně na ni — odměnu bere poslední, kdo hrál.
+        state.lastTouchedBy = 1
+        state.ball.position = state.snitch.position(at: state.time,
+                                                    in: simulation.geometry.bounds)
+        var winner: Int? = nil
+        for event in simulation.step(&state, dt: 1.0 / 60) {
+            if case .snitchCaught(let by, _, _) = event { winner = by }
+        }
+        XCTAssertEqual(winner, 1, "Odměnu dostal někdo jiný než poslední hráč")
+        XCTAssertFalse(state.snitch.isAlive, "Zlatonka po trefě nezmizela")
+        XCTAssertTrue(state.goalEffects.contains { $0.isActive },
+                      "Odměna nezměnila žádnou branku")
+    }
+
+    /// Zlatonka létá deterministicky a nikdy nezaletí do zdi.
+    func testSnitchPathIsDeterministicAndInsideArena() {
+        let (simulation, _) = makeGame()
+        let snitch = Snitch(isAlive: true, spawnedAt: 0, seed: 12345)
+        let bounds = simulation.geometry.bounds
+        let safe = bounds.inset(by: ArenaRules.snitchMargin - 1)
+
+        for tick in 0..<500 {
+            let time = Double(tick) * 0.1
+            let a = snitch.position(at: time, in: bounds)
+            let b = snitch.position(at: time, in: bounds)
+            XCTAssertEqual(a.x, b.x, accuracy: 0.0001, "Zlatonka není deterministická")
+            XCTAssertTrue(safe.contains(a), "Zlatonka zaletěla ke zdi: \(a)")
+        }
+    }
+
+    /// Série: dva góly po sobě kuličku rozpálí, inkasovaný gól sérii zabije.
+    func testStreakSpeedsUpBallAndBreaksOnConcede() {
+        XCTAssertEqual(ArenaRules.streakScale(1), 1, accuracy: 0.001,
+                       "Jeden gól ještě není série")
+        XCTAssertGreaterThan(ArenaRules.streakScale(2), 1,
+                             "Dva góly po sobě mají kuličku zrychlit")
+        XCTAssertLessThanOrEqual(ArenaRules.streakScale(99), ArenaRules.streakMaxBonus)
+
+        var (_, state) = makeGame()
+        state.lastTouchedBy = 1
+        state.recordGoal(concededBy: 0)      // hráč 1 dal gól
+        state.recordGoal(concededBy: 0)      // a hned další
+        XCTAssertEqual(state.streakOwner, 1)
+        XCTAssertEqual(state.streakCount, 2)
+
+        state.lastTouchedBy = 0
+        state.recordGoal(concededBy: 1)      // teď inkasoval on
+        XCTAssertEqual(state.streakOwner, 0)
+        XCTAssertEqual(state.streakCount, 1, "Série po inkasu nespadla")
     }
 
     /// Před brankou je ochranné pásmo, kde se nesmí kreslit — jinak by šlo

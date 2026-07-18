@@ -5,8 +5,38 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-18 (noc) — vizuál přestavěn na „vyfrézovanou
-desku", branka je konečně díra, pálkovací režim, 28 mm/s. 38 testů zelených.**
+**Poslední aktualizace: 2026-07-18 (pozdě v noci) — zlatonka s odměnami,
+totemové branky, oslava gólu, série, kombinovaný režim, tutoriál. 49 testů.**
+
+## Novinky — pátá dávka
+
+- **Zlatonka** (`ArenaCore/Physics/Snitch.swift`): po 12 s výměny přilétne
+  poletující bod. Kdo ji trefí kuličkou, dostane odměnu **do nejbližšího gólu**.
+  Dráha se počítá **přímo z herního času** součtem sinusovek — ne integrací —
+  takže vyjde všem zařízením stejně i při rozhozené síti.
+  Odměnu bere `lastTouchedBy` (kdo se kuličky naposledy dotkl); když se nikdo
+  nedotkl, propadne.
+- **Odměny hýbou brankami** — a to si vyžádalo přestavbu branky:
+  `Goal` má teď **`hole`** (otvor ve zdi, 2× šířka branky) a **`mouth`**
+  (vrata, která v otvoru jezdí). Zbytek otvoru dozdívají **zástěny**, které
+  simulace počítá každý krok. Bez toho by širší branka ústila do zdi
+  a posunutá by pustila kuličku ven. Odměny: rozjeté branky soupeřů,
+  dvojnásobná šířka soupeřům, poloviční branka pro sebe.
+- **Branka jako TOTEM**, ne dvě čárky: dva vytesané sloupy s rytinami,
+  hlavice s okem, mezi nimi světelná brána, na zemi obětní kruh (= ochranné
+  pásmo kreslení). Totem se hýbe a rozšiřuje podle odměn.
+- **Oslava gólu:** kulička se v místě průletu roztříští na střepy, vyletí
+  rázová vlna, hra na 0,55 s **zamrzne** a teprve pak přijde nápis. Pořadí je
+  celý vtip — všechno naráz by splynulo v blik.
+- **Série:** dva góly po sobě → kulička hoří (ohnivý ohon) a zrychluje
+  (`ArenaRules.streakScale`, strop 1,4×). Inkasovaný gól sérii zabije.
+- **Kombinovaný režim** (`ControlMode.combined`): čáry brání, prak útočí.
+  Rozliší se podle toho, kde prst začne — do 18 mm od kuličky prak, jinde čára.
+  Ostatní prsty můžou kreslit i během míření.
+- **Tutoriál** (`TutorialScreen`): čtyři stránky s **živými animacemi**
+  kreslenými přes `Canvas` (branka, odraz, svod, zlatonka+prak). Naskočí sám
+  při prvním spuštění, pak je v menu pod „Jak se to hraje".
+- **Délka zápasu** na výběr: 2 / 3 / 5 gólů.
 
 ## Vizuální směr — proč to dřív vypadalo lacině
 

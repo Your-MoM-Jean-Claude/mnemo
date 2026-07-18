@@ -1,23 +1,84 @@
 import Foundation
 
 /// Branka jednoho hráče — mezera ve zdi, kterou kulička nesmí projít.
+///
+/// ### Proč má branka dvě šířky
+/// Odměny od zlatonky brankou **hýbou a mění jí šířku**. Kdyby byla díra ve
+/// zdi přesně na míru, širší branka by ústila do zdi (gól by se nezapočítal)
+/// a posunutá by mířila mimo díru. Proto je ve zdi vyříznutý **otvor na
+/// největší možnou branku** (`hole`) a uvnitř něj jezdí vlastní **vrata**
+/// (`mouth`). Zbytek otvoru dozdí posuvné zástěny, které si počítá simulace —
+/// kulička tak nikdy neuteče a přitom se dá s brankou hýbat.
 public struct Goal: Equatable, Codable, Sendable {
     public let ownerIndex: Int
 
-    /// Ústí branky ve světě. Kulička, která projde touhle úsečkou, dala gól.
+    /// Vrata: kudy se dá dát gól. Odměny s nimi hýbou (viz `GoalEffect`).
     public let mouth: Segment
+
+    /// Celý otvor ve zdi. Vrata se v něm pohybují, zbytek dozdí zástěny.
+    public let hole: Segment
 
     /// Směr ven ze hřiště (jednotkový).
     public let outward: Vec2
 
-    public init(ownerIndex: Int, mouth: Segment, outward: Vec2) {
+    public init(ownerIndex: Int, mouth: Segment, hole: Segment, outward: Vec2) {
         self.ownerIndex = ownerIndex
         self.mouth = mouth
+        self.hole = hole
         self.outward = outward
     }
 
     public var center: Vec2 {
         (mouth.a + mouth.b) / 2
+    }
+
+    /// Střed celého otvoru — kolem něj branka jezdí.
+    public var holeCenter: Vec2 {
+        (hole.a + hole.b) / 2
+    }
+
+    /// Osa, podél které branka jezdí a roste.
+    public var along: Vec2 {
+        outward.perpendicular
+    }
+
+    /// Kde vrata právě jsou, když na ně působí odměna.
+    ///
+    /// Posun i šířka se drží **uvnitř otvoru**, takže zástěny nikdy nevyjdou
+    /// záporné a kulička nemá kudy propadnout.
+    public func currentMouth(effect: GoalEffect, time: Double) -> Segment {
+        let halfHole = hole.length / 2
+        let half = min(halfHole, ArenaRules.goalWidth / 2 * effect.widthScale)
+
+        var offset = 0.0
+        if effect.sway > 0 {
+            let phase = time * ArenaRules.goalSwayRate + Double(ownerIndex) * 1.7
+            offset = sin(phase) * effect.sway
+        }
+        // Vrata musí zůstat celá v otvoru.
+        let limit = max(0, halfHole - half)
+        offset = min(limit, max(-limit, offset))
+
+        let center = holeCenter + along * offset
+        return Segment(center - along * half, center + along * half)
+    }
+}
+
+/// Co s brankou dělá odměna od zlatonky. Platí do nejbližšího gólu.
+public struct GoalEffect: Equatable, Codable, Sendable {
+    /// Násobek šířky vrat (1 = normální).
+    public var widthScale: Double = 1
+
+    /// Rozkmit pojíždění vrat podél zdi (mm, 0 = stojí).
+    public var sway: Double = 0
+
+    public init(widthScale: Double = 1, sway: Double = 0) {
+        self.widthScale = widthScale
+        self.sway = sway
+    }
+
+    public var isActive: Bool {
+        widthScale != 1 || sway > 0
     }
 }
 
@@ -100,6 +161,44 @@ public enum ArenaRules {
     /// schválně extrémně pomalu, hra je o kreslení, ne o reflexech.
     /// `var` kvůli ladicímu panelu.
     public static var launchSpeed: Double = 28
+
+    /// Kolikrát širší je otvor ve zdi než normální branka. Určuje strop toho,
+    /// jak moc smí odměna branku rozšířit a jak daleko s ní pojíždět.
+    public static let goalHoleScale: Double = 2.0
+
+    /// Jak rychle pojíždějí rozhýbané branky (rad/s).
+    public static let goalSwayRate: Double = 1.1
+
+    // MARK: - Zlatonka
+
+    /// Za jak dlouho od rozehrání se zlatonka objeví (s). Ne hned — nejdřív
+    /// se má hrát, zlatonka je odměna za vydrženou výměnu.
+    public static var snitchAppearsAfter: Double = 12
+
+    /// Poloměr zlatonky (mm). Malá schválně: trefit se má být kumšt.
+    public static var snitchRadius: Double = 1.6
+
+    /// Jak daleko od zdí zlatonka lítá (mm) — ať se nedá trefit odrazem
+    /// od mantinelu poslepu.
+    public static var snitchMargin: Double = 22
+
+    // MARK: - Série gólů
+
+    /// Kolik gólů po sobě znamená sérii (kulička začne hořet).
+    public static let streakThreshold: Int = 2
+
+    /// O kolik zrychlí kulička za každý gól série nad práh.
+    public static let streakSpeedBonus: Double = 0.35
+
+    /// Strop zrychlení ze série.
+    public static let streakMaxBonus: Double = 1.4
+
+    /// Násobek rychlosti podle rozjeté série.
+    public static func streakScale(_ streak: Int) -> Double {
+        guard streak >= streakThreshold else { return 1 }
+        let steps = Double(streak - streakThreshold + 1)
+        return min(streakMaxBonus, 1 + streakSpeedBonus * steps)
+    }
 
     /// Ochranné pásmo před brankou (mm): uvnitř nesmí hráč kreslit.
     ///
@@ -285,21 +384,35 @@ public enum ArenaBuilder {
     private static func makeGoal(seat: Seat, bounds: Rect) -> Goal {
         let outward = seat.seatDirection
         let half = ArenaRules.goalWidth / 2
+        let halfHole = half * ArenaRules.goalHoleScale
 
         // Osa, podél které se branka roztáhne — kolmo na směr, kterým hráč kouká.
         let along = outward.perpendicular
         let screenCenter = seat.screenRect.center
 
         // Bod na hraně stolu proti středu hráčova displeje.
-        let anchor: Vec2
+        var anchor: Vec2
         if abs(outward.x) > abs(outward.y) {
             anchor = Vec2(outward.x > 0 ? bounds.maxX : bounds.minX, screenCenter.y)
         } else {
             anchor = Vec2(screenCenter.x, outward.y > 0 ? bounds.maxY : bounds.minY)
         }
 
+        // Otvor se musí vejít na hranu — u kraje se branka posune dovnitř.
+        let limit = (abs(outward.x) > abs(outward.y) ? bounds.height : bounds.width) / 2 - halfHole
+        if limit > 0 {
+            let axisCenter = abs(outward.x) > abs(outward.y)
+                ? bounds.center.y : bounds.center.x
+            let position = abs(outward.x) > abs(outward.y) ? anchor.y : anchor.x
+            let clamped = min(axisCenter + limit, max(axisCenter - limit, position))
+            anchor = abs(outward.x) > abs(outward.y)
+                ? Vec2(anchor.x, clamped)
+                : Vec2(clamped, anchor.y)
+        }
+
         return Goal(ownerIndex: seat.index,
                     mouth: Segment(anchor - along * half, anchor + along * half),
+                    hole: Segment(anchor - along * halfHole, anchor + along * halfHole),
                     outward: outward)
     }
 
@@ -344,12 +457,13 @@ public enum ArenaBuilder {
         guard length > 1 else { return [] }
 
         return goals.compactMap { goal -> ClosedRange<Double>? in
-            // Branka patří téhle hraně jen tehdy, když na ní obě její ústí leží.
-            guard edge.distance(to: goal.mouth.a) < 0.5,
-                  edge.distance(to: goal.mouth.b) < 0.5 else { return nil }
+            // Ve zdi se vyřízne **celý otvor**, ne jen vrata — jinak by
+            // rozšířená nebo posunutá branka ústila do zdi.
+            guard edge.distance(to: goal.hole.a) < 0.5,
+                  edge.distance(to: goal.hole.b) < 0.5 else { return nil }
 
-            let ta = (goal.mouth.a - edge.a).dot(edge.direction) / length
-            let tb = (goal.mouth.b - edge.a).dot(edge.direction) / length
+            let ta = (goal.hole.a - edge.a).dot(edge.direction) / length
+            let tb = (goal.hole.b - edge.a).dot(edge.direction) / length
             let lo = max(0, min(ta, tb))
             let hi = min(1, max(ta, tb))
             return lo < hi ? lo...hi : nil
