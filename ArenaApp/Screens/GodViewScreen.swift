@@ -66,8 +66,10 @@ public struct GodViewScreen: View {
 
     private func makeScene(size: CGSize) -> ArenaScene {
         let table = makeTable()
-        // Sandbox: obvod bez děr, aby kulička neutekla, když nikdo nebrání.
-        let geometry = ArenaBuilder.build(table: table, seed: seed, sealGoals: true)
+        // Zeď se staví S dírami pro branky — stejně jako v ostré hře, jinak
+        // branky vypadají „zastavěné zdivem". Ven kulička stejně nemůže:
+        // sandbox (goalsAreSolid) dělá z ústí branek neviditelné odrazové čáry.
+        let geometry = ArenaBuilder.build(table: table, seed: seed, sealGoals: false)
 
         let ball = Ball(position: startingPosition(for: table),
                         velocity: Vec2(0.55, 0.83).normalized * ArenaRules.launchSpeed)

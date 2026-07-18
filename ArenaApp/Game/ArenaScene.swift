@@ -341,8 +341,9 @@ public final class ArenaScene: SKScene {
                 goalPath.addLine(to: viewport.point(endpoint - goal.outward * 1.8))
             }
 
-            // Na sdíleném telefonu jsou „moje" obě branky — sedí u něj oba hráči.
-            let isMine = sharedScreen || goal.ownerIndex == localPlayer
+            // Na sdíleném telefonu jsou „moje" obě branky (sedí u něj oba hráči)
+            // a v God View svítí všechny — je to vývojářský pohled na celý stůl.
+            let isMine = sharedScreen || viewport.isGodView || goal.ownerIndex == localPlayer
             let node = SKShapeNode(path: goalPath)
             node.strokeColor = isMine ? Palette.goal : Palette.goalDim
             node.lineWidth = viewport.length(0.9)

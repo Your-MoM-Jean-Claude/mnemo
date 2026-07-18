@@ -290,6 +290,32 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    /// God View nově staví zeď S dírami pro branky (ať vypadají jako brány,
+    /// ne jako zastavěné zdivem) a spoléhá jen na `goalsAreSolid`. I tahle
+    /// kombinace musí kuličku stoprocentně udržet uvnitř.
+    func testSandboxWithOpenWallsKeepsBallInViaSolidGoals() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        let geometry = ArenaBuilder.build(table: table, seed: 3, sealGoals: false)
+        var simulation = Simulation(geometry: geometry, goalsAreSolid: true)
+
+        var state = GameState(ball: Ball(position: table.bounds.center,
+                                         velocity: Vec2(ArenaRules.launchSpeed, 40)),
+                              playerCount: 2)
+        let arena = table.bounds.inset(by: -20)
+
+        for _ in 0..<6000 {   // 100 s
+            let events = simulation.step(&state, dt: 1.0 / 60)
+            for event in events {
+                if case .goal = event {
+                    XCTFail("Sandbox s otevřenými zdmi dal gól")
+                }
+            }
+            XCTAssertTrue(arena.contains(state.ball.position),
+                          "Kulička utekla dírou branky na \(state.ball.position)")
+        }
+    }
+
     /// Rozpis rychlosti podle zadání: dlouho pomalu, pak +25 % základu za okno.
     func testSpeedScheduleMatchesSpec() {
         let base = ArenaRules.launchSpeed
