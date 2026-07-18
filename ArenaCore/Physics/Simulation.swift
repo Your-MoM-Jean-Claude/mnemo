@@ -78,6 +78,10 @@ public struct GameState: Equatable, Sendable {
     /// Probíhající jízda po svodu. `nil` = kulička letí volně.
     public var riding: RidingState? = nil
 
+    /// Kdy se kuličky naposledy dotkla hráčova čára (herní čas). Řídí vlnění
+    /// „nudící se" kuličky (`ArenaRules.idleWobble…`).
+    public var lastStrokeTouch: Double = 0
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -95,6 +99,7 @@ public struct GameState: Equatable, Sendable {
         rallyElapsed = 0
         rallySpeed = ArenaRules.launchSpeed
         riding = nil
+        lastStrokeTouch = time   // vlnění se počítá od nového rozehrání
     }
 }
 
@@ -179,6 +184,14 @@ public struct Simulation {
             return events
         }
 
+        // Kulička s osobností: když se jí dlouho nikdo nevěnuje, začne se
+        // lehce vlnit. Deterministicky z herního času — hostovi i klientům
+        // vyjde stejně, síť se nerozejde. Rotace nemění rychlost, jen směr.
+        if state.time - state.lastStrokeTouch > ArenaRules.idleWobbleAfterSeconds {
+            let rate = sin(state.time * 1.7) * ArenaRules.idleWobbleRate
+            state.ball.velocity = state.ball.velocity.rotated(by: rate * scaled)
+        }
+
         // Krok se dělí tak, aby se kulička nikdy neposunula o víc než o svůj
         // poloměr. Jinak by při vysoké rychlosti proletěla zdí, aniž by se jí dotkla.
         let travel = state.ball.speed * scaled
@@ -235,6 +248,7 @@ public struct Simulation {
             state.ball.velocity = heading * min(StrokeRules.railMaxSpeed,
                                                 ride.speed * StrokeRules.railExitBoost)
             state.riding = nil
+            state.lastStrokeTouch = state.time
             state.strokes.removeAll { $0.id == stroke.id }
             events.append(.railLaunched(at: end.point, speed: state.ball.speed))
             return
@@ -250,6 +264,25 @@ public struct Simulation {
         state.ball.position = sample.point
         state.ball.velocity = sample.tangent * (ride.speed * ride.direction)
         state.riding = ride
+
+        // Přetahování o kuličku: odrazová čára postavená jízdě do cesty
+        // kuličku ze svodu vyrazí. Obě čáry se tím spotřebují — obránce
+        // obětoval tah, útočník přišel o rozjetý svod. Bez tohohle by byla
+        // jízda nepřerušitelná a působila nefér.
+        for blocker in state.strokes where blocker.kind == .bounce {
+            for segment in blocker.segments {
+                guard let hit = contact(ball: state.ball, segment: segment) else { continue }
+
+                push(&state.ball, outOf: hit)
+                state.ball.velocity = state.ball.velocity
+                    .reflected(normal: hit.normal) * StrokeRules.bounceRestitution
+                state.riding = nil
+                state.lastStrokeTouch = state.time
+                state.strokes.removeAll { $0.id == blocker.id || $0.id == stroke.id }
+                events.append(.bouncedOffStroke(at: hit.point, strokeID: blocker.id))
+                return
+            }
+        }
     }
 
     /// Nedovolí kuličce klesnout pod aktuální sílu výměny. Když skoro stojí
@@ -300,6 +333,8 @@ public struct Simulation {
                 guard let hit = contact(ball: state.ball, segment: segment) else { continue }
 
                 push(&state.ball, outOf: hit)
+
+                state.lastStrokeTouch = state.time
 
                 switch stroke.kind {
                 case .bounce:

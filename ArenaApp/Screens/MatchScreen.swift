@@ -19,6 +19,10 @@ struct MatchScreen: View {
     @State private var winner: Int? = nil
     @State private var matchRev = 0
 
+    /// Aréna dne: celý den stejný seed pro všechny hráče na světě —
+    /// dá se porovnávat, kdo si s dnešní zdí poradil líp.
+    @State private var dailyArena = false
+
     var body: some View {
         GeometryReader { geometry in
             ZStack {
@@ -34,6 +38,19 @@ struct MatchScreen: View {
                     livesRow(player: 0)             // dolní hráč
                         .padding(.bottom, 14)
                 }
+
+                // Aréna dne — ikona na pravé hraně, v neutrálním pásmu mezi hráči.
+                Button {
+                    dailyArena.toggle()
+                    restart()
+                } label: {
+                    Image(systemName: dailyArena ? "calendar.circle.fill" : "calendar.circle")
+                        .font(.system(size: 22))
+                        .foregroundStyle(dailyArena ? .orange : .white.opacity(0.35))
+                        .padding(10)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.trailing, 4)
 
                 if let winner {
                     gameOver(winner: winner)
@@ -102,7 +119,7 @@ struct MatchScreen: View {
     }
 
     private func scene(size: CGSize) -> ArenaScene {
-        let key = "\(matchRev)-\(Int(size.width))x\(Int(size.height))"
+        let key = "\(matchRev)-\(dailyArena)-\(Int(size.width))x\(Int(size.height))"
         if box.key != key || box.scene == nil {
             box.scene = makeScene(size: size)
             box.key = key
@@ -113,7 +130,8 @@ struct MatchScreen: View {
     private func makeScene(size: CGSize) -> ArenaScene {
         let phones = [phone, phone]
         let table = TableBuilder.build(layout: .duel, phones: phones)
-        let geometry = ArenaBuilder.build(table: table, seed: UInt64.random(in: 1...999_999))
+        let seed = dailyArena ? DailySeed.today() : UInt64.random(in: 1...999_999)
+        let geometry = ArenaBuilder.build(table: table, seed: seed)
 
         // První rozehrání losem — pevný směr by pokaždé zvýhodnil stejného hráče.
         let dx: Double = Bool.random() ? 0.35 : -0.35

@@ -178,6 +178,8 @@ public final class ArenaScene: SKScene {
         // kreslí oba hráči naráz.
         view.isMultipleTouchEnabled = true
 
+        SoundKit.shared.start()
+
         floorNode.zPosition = -5
         trailNode.zPosition = 8
         dangerNode.zPosition = 50
@@ -558,17 +560,23 @@ public final class ArenaScene: SKScene {
             switch event {
             case .goal(let owner):
                 goalTap.impactOccurred()
+                SoundKit.shared.goal()
                 concede(player: owner)
             case .bouncedOffWall(let point, let speed):
-                spark(at: point, color: Palette.wall, strength: min(speed / 900, 1.4))
+                let strength = min(speed / ArenaRules.maxSpeed, 1.4)
+                SoundKit.shared.wallTick(strength: Float(min(1, strength)))
+                spark(at: point, color: Palette.wall, strength: strength)
             case .bouncedOffStroke(let point, _):
                 strokeTap.impactOccurred()
+                SoundKit.shared.strokeBounce()
                 spark(at: point, color: Palette.bounce, strength: 1)
             case .railed(let point, _):
                 strokeTap.impactOccurred()
+                SoundKit.shared.railCatch()
                 spark(at: point, color: Palette.rail, strength: 0.8)
-            case .railLaunched(let point, _):
+            case .railLaunched(let point, let speed):
                 railTap.impactOccurred()
+                SoundKit.shared.railLaunch(speed01: Float(min(1, speed / StrokeRules.railMaxSpeed)))
                 spark(at: point, color: Palette.rail, strength: 1.4)
             }
         }
@@ -599,6 +607,10 @@ public final class ArenaScene: SKScene {
             halo.alpha = (0.16 + alarm * 0.26) * glow
         }
         dangerNode.alpha = alarm * 0.35
+
+        // Hudba dýchá s hrou: čím rychlejší kulička nebo blíž gólu, tím hlasitěji.
+        let speedNorm = Float(min(1, state.ball.speed / StrokeRules.railMaxSpeed))
+        SoundKit.shared.setIntensity(max(Float(alarm), speedNorm))
 
         renderServe()
         renderTrail()
@@ -779,6 +791,12 @@ public final class ArenaScene: SKScene {
         state.lives[index] = max(0, state.lives[index] - 1)
         onLivesChanged?(state.lives)
 
+        // Comeback: kdo dostal gól, dostane hned kus inkoustu — další výměnu
+        // začíná s municí, spirála proher se brzdí.
+        if state.ink.indices.contains(index) {
+            state.ink[index].grant(StrokeRules.inkCapacity * StrokeRules.comebackInkFraction)
+        }
+
         goalNodes[index]?.run(.sequence([
             .scale(to: 1.6, duration: 0.1),
             .scale(to: 1.0, duration: 0.25)
@@ -904,10 +922,10 @@ public final class ArenaScene: SKScene {
         }
 
         // Na inkoust, který hráč nemá, se čára nenakreslí. Tohle je jediná brzda
-        // proti zaplevelení pole čárami. Odmítnutí si náhledový uzel uklidí samo
-        // (potřebuje ho na červené bliknutí).
+        // proti zaplevelení pole čárami. Svod stojí 1,5× délky (inkCost).
+        // Odmítnutí si náhledový uzel uklidí samo (červené bliknutí).
         guard state.ink.indices.contains(draw.owner),
-              state.ink[draw.owner].spend(stroke.length) else {
+              state.ink[draw.owner].spend(stroke.inkCost) else {
             refuseDrawing(draw)
             return
         }

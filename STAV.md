@@ -5,8 +5,8 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-18 — svod je skutečná jízda po křivce, extrémní
-zpomalení (40 mm/s), střídmá trojbarevná paleta. 29 testů zelených.**
+**Poslední aktualizace: 2026-07-18 (večer) — ekonomika svodů, comeback, vyrážení
+z jízdy, aréna dne, syntetizovaný zvuk + hudba, vlnící se kulička. 34 testů.**
 
 ---
 
@@ -54,6 +54,23 @@ hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dok
   rovný → odraz, zahnutý → svod. Inkoust 220 mm, dobíjí 3,5 mm/s (plná zásoba
   přes minutu). Čára vydrží 7 s a vybledne.
 - `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
+
+## Novinky 18. 7. večer — druhá dávka
+
+- **Svod stojí 1,5× délky** (`Stroke.inkCost`) — silnější nástroj, vyšší cena.
+- **Comeback:** po obdrženém gólu +30 % zásoby inkoustu hned (`InkTank.grant`).
+- **Přetahování o kuličku:** odrazová čára postavená do cesty jízdě kuličku
+  ze svodu **vyrazí** — obě čáry se spotřebují. Jízda už není nepřerušitelná.
+- **Aréna dne** (`DailySeed`): jeden den = jeden seed pro všechny. Přepínač
+  (kalendář) na pravé hraně duelu + tlačítko v God View.
+- **Zvuk bez assetů** (`SoundKit`): efekty i hudba se syntetizují za běhu.
+  Tik zdi s výškou dle razance, odraz, chycení svodu, stoupavý výstřel, gól.
+  Hudba = pomalé arpeggio v a moll pentatonice, hlasitost dýchá s napětím hry
+  (rychlost + blízkost gólu). **Plán multi-phone hudby je v hlavičce SoundKit:**
+  jedno API `setPresence` → hudba jde za kuličkou / stereo stůl / vtípek
+  (hraje u toho, kdo kuličku nemá). Implementace až se sítí.
+- **Kulička s osobností:** 10 s bez doteku čáry → lehké deterministické vlnění
+  (±2°/s, ze stavu — síť se nerozejde). Rozbíjí nekonečné ping-pongy mezi zdmi.
 
 ## Novinky 18. 7.
 

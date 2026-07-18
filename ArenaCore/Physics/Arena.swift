@@ -122,6 +122,15 @@ public enum ArenaRules {
     /// si předkreslit obranu. `var` kvůli ladicímu panelu (viz `ballRadius`).
     public static var serveFreezeSeconds: Double = 1.2
 
+    /// Kulička s osobností: když se dlouho nikdo nedotkne hráčovy čáry,
+    /// začne se lehce vlnit — působí živě a rozbíjí nekonečné ping-pongy
+    /// mezi zdmi. Po tolika sekundách bez doteku se probudí…
+    public static let idleWobbleAfterSeconds: Double = 10
+
+    /// …a vlní se nejvýš touhle úhlovou rychlostí (rad/s, ±2°/s).
+    /// Deterministické — počítá se z herního času, síť se nerozejde.
+    public static let idleWobbleRate: Double = 0.035
+
     /// Cílová rychlost výměny podle toho, jak dlouho už běží (rozpis rychlosti).
     ///
     /// Prvních `rampHoldSeconds` sekund jede kulička základní rychlostí. Pak

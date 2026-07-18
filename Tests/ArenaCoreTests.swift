@@ -413,6 +413,100 @@ final class SimulationTests: XCTestCase {
         XCTAssertTrue(state.strokes.isEmpty, "Svod se po jízdě nespotřeboval")
     }
 
+    /// Svod stojí 1,5× délky, odraz jen délku — silnější nástroj, vyšší cena.
+    func testRailCostsMoreInkThanBounce() {
+        let points = [Vec2(0, 0), Vec2(30, 0)]
+        let bounce = Stroke(id: 1, ownerIndex: 0, kind: .bounce,
+                            points: points, bornAt: 0, lifetime: 7)
+        let rail = Stroke(id: 2, ownerIndex: 0, kind: .rail,
+                          points: points, bornAt: 0, lifetime: 7)
+
+        XCTAssertEqual(bounce.inkCost, bounce.length, accuracy: 0.001)
+        XCTAssertEqual(rail.inkCost, rail.length * StrokeRules.railInkCostMultiplier,
+                       accuracy: 0.001)
+    }
+
+    /// Comeback: bonusový inkoust nikdy nepřeteče přes kapacitu nádrže.
+    func testInkGrantIsCappedAtCapacity() {
+        var tank = InkTank()
+        XCTAssertTrue(tank.spend(50))
+
+        tank.grant(StrokeRules.inkCapacity)   // víc, než se vejde
+        XCTAssertEqual(tank.amount, StrokeRules.inkCapacity, accuracy: 0.001)
+
+        tank.grant(-10)                        // záporný bonus nesmí brát
+        XCTAssertEqual(tank.amount, StrokeRules.inkCapacity, accuracy: 0.001)
+    }
+
+    /// Přetahování o kuličku: odrazová čára postavená do cesty jízdě kuličku
+    /// ze svodu vyrazí — a obě čáry se spotřebují.
+    func testBounceStrokeKnocksBallOffRide() {
+        var (simulation, state) = makeGame()
+        let center = simulation.geometry.bounds.center
+
+        state.ball = Ball(position: center, velocity: Vec2(ArenaRules.launchSpeed, 0))
+
+        // Dlouhý svod nahoru; v jeho půli číhá napříč odrazová čára.
+        state.strokes = [
+            Stroke(id: 1, ownerIndex: 0, kind: .rail,
+                   points: [center + Vec2(6, -15), center + Vec2(6, 45)],
+                   bornAt: 0, lifetime: 10),
+            Stroke(id: 2, ownerIndex: 1, kind: .bounce,
+                   points: [center + Vec2(-4, 20), center + Vec2(16, 20)],
+                   bornAt: 0, lifetime: 10),
+        ]
+
+        var knockedOut = false
+        var launched = false
+        for _ in 0..<240 {
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .bouncedOffStroke(_, let id) = event, id == 2 { knockedOut = true }
+                if case .railLaunched = event { launched = true }
+            }
+            if knockedOut { break }
+        }
+
+        XCTAssertTrue(knockedOut, "Odrazová čára kuličku z jízdy nevyrazila")
+        XCTAssertFalse(launched, "Jízda neměla dojet na konec — byla přerušená")
+        XCTAssertNil(state.riding, "Po vyražení nesmí jízda pokračovat")
+        XCTAssertTrue(state.strokes.isEmpty, "Obě čáry se měly spotřebovat")
+    }
+
+    /// Aréna dne: stejný den = stejný seed pro všechny, jiný den = jiná aréna.
+    func testDailySeedIsStableAndDistinct() {
+        XCTAssertEqual(DailySeed.value(year: 2026, month: 7, day: 18),
+                       DailySeed.value(year: 2026, month: 7, day: 18))
+        XCTAssertNotEqual(DailySeed.value(year: 2026, month: 7, day: 18),
+                          DailySeed.value(year: 2026, month: 7, day: 19))
+        XCTAssertNotEqual(DailySeed.value(year: 2026, month: 7, day: 18), 0)
+    }
+
+    /// Kulička s osobností: když se dlouho nikdo nedotkne čáry, letí lehce
+    /// zvlněně; čerstvě po doteku letí naprosto rovně.
+    func testIdleBallWobblesButFreshBallFliesStraight() {
+        // Čerstvý dotek → žádné vlnění.
+        var (simFresh, fresh) = makeGame()
+        fresh.ball = Ball(position: simFresh.geometry.bounds.center,
+                          velocity: Vec2(ArenaRules.launchSpeed, 0))
+        fresh.lastStrokeTouch = 0
+        for _ in 0..<30 {   // 0,5 s, bez doteku zdí
+            _ = simFresh.step(&fresh, dt: 1.0 / 60)
+        }
+        XCTAssertEqual(fresh.ball.velocity.y, 0, accuracy: 0.001,
+                       "Čerstvá kulička se nemá vlnit")
+
+        // Dávno bez doteku → směr se musí hnout.
+        var (simIdle, idle) = makeGame()
+        idle.ball = Ball(position: simIdle.geometry.bounds.center,
+                         velocity: Vec2(ArenaRules.launchSpeed, 0))
+        idle.lastStrokeTouch = -100
+        for _ in 0..<30 {
+            _ = simIdle.step(&idle, dt: 1.0 / 60)
+        }
+        XCTAssertNotEqual(idle.ball.velocity.y, 0,
+                          "Nudící se kulička se má lehce vlnit")
+    }
+
     /// Jízda opravdu kopíruje nakreslený tvar: kulička letí doprava, chytne se
     /// čáry ve tvaru L a vyletí z jejího konce **doleva** — otočená o 180°.
     /// Jednorázový odraz by tohle nikdy nedokázal.

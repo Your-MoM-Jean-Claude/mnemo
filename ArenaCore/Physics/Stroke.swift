@@ -50,9 +50,15 @@ public struct Stroke: Identifiable, Equatable, Codable, Sendable {
         return (0..<(points.count - 1)).map { Segment(points[$0], points[$0 + 1]) }
     }
 
-    /// Celková délka v mm. Určuje, kolik inkoustu čára stála.
+    /// Celková délka v mm.
     public var length: Double {
         segments.reduce(0) { $0 + $1.length }
+    }
+
+    /// Kolik inkoustu čára stojí. Svod je dražší než odraz — je to útočná
+    /// zbraň (jízda + zrychlení + výstřel), takže dlouhé U musí něco stát.
+    public var inkCost: Double {
+        length * (kind == .rail ? StrokeRules.railInkCostMultiplier : 1)
     }
 
     /// Kolik života zbývá, 1 → 0. Renderer podle toho čáru vyblednutím odmaže,
@@ -143,6 +149,14 @@ public enum StrokeRules {
     /// `maxSpeed` — svod má být útok, který jde uhrát, ne neviditelná střela.
     public static let railMaxSpeed: Double = 220
 
+    /// Násobek ceny inkoustu za svod. Odraz stojí svou délku, svod násobek —
+    /// silnější nástroj, vyšší cena.
+    public static let railInkCostMultiplier: Double = 1.5
+
+    /// Comeback: kolik zásoby inkoustu dostane hráč hned po obdrženém gólu.
+    /// Brzdí spirálu proher; kdyby vedla k zaplevelení pole, snížit.
+    public static let comebackInkFraction: Double = 0.3
+
     /// Rozpozná z tvaru tahu, jestli hráč nakreslil odraz, nebo svod.
     public static func classify(points: [Vec2]) -> Stroke.Kind {
         guard points.count >= 3, let first = points.first, let last = points.last else {
@@ -222,5 +236,11 @@ public struct InkTank: Equatable, Codable, Sendable {
         guard cost <= amount else { return false }
         amount -= cost
         return true
+    }
+
+    /// Přidá inkoust navíc (comeback po gólu, budoucí power-upy).
+    /// Nikdy nepřeteče přes kapacitu.
+    public mutating func grant(_ bonus: Double) {
+        amount = min(StrokeRules.inkCapacity, amount + max(0, bonus))
     }
 }

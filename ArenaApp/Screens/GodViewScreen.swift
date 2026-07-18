@@ -157,14 +157,28 @@ public struct GodViewScreen: View {
                 }
             }
 
-            Button {
-                seed = UInt64.random(in: 1...999_999)
-            } label: {
-                Label("Nová aréna", systemImage: "dice")
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(.white.opacity(0.10), in: Capsule())
+            HStack(spacing: 8) {
+                Button {
+                    seed = UInt64.random(in: 1...999_999)
+                } label: {
+                    Label("Nová aréna", systemImage: "dice")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.white.opacity(0.10), in: Capsule())
+                }
+
+                Button {
+                    seed = DailySeed.today()
+                } label: {
+                    Label("Aréna dne", systemImage: "calendar")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(seed == DailySeed.today() ? .orange.opacity(0.25)
+                                                             : .white.opacity(0.10),
+                                    in: Capsule())
+                }
             }
             .foregroundStyle(.white)
         }
