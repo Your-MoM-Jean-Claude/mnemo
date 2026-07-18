@@ -96,30 +96,33 @@ public final class ArenaScene: SKScene {
     // MARK: - Vzhled
 
     private enum Palette {
-        // Základ: hluboká modročerná, ať neon svítí. Podlaha je nasvícená ze
-        // středu (gradient), takže deska „žije" i bez pohybu.
-        static let background  = SKColor(red: 0.020, green: 0.024, blue: 0.045, alpha: 1)
-        static let floorCore   = SKColor(red: 0.090, green: 0.110, blue: 0.180, alpha: 1)
-        static let floorEdge   = SKColor(red: 0.030, green: 0.036, blue: 0.070, alpha: 1)
-        static let floorRim     = SKColor(red: 0.28, green: 0.42, blue: 0.85, alpha: 1)
-        static let grid        = SKColor(red: 0.35, green: 0.55, blue: 1.00, alpha: 1)
+        // Disciplína moderního vizuálu: **tři barvy a dost.** Led (svět
+        // a odrazy), jantar (energie — kulička a svod), korál (nebezpečí —
+        // branky). K tomu tenké linky a málo bloomu. Duha tlustých neonů
+        // je pouť; tohle má být Alto's Odyssey v temné tělocvičně.
+        static let background  = SKColor(red: 0.016, green: 0.020, blue: 0.036, alpha: 1)
+        static let floorCore   = SKColor(red: 0.052, green: 0.065, blue: 0.110, alpha: 1)
+        static let floorEdge   = SKColor(red: 0.022, green: 0.028, blue: 0.052, alpha: 1)
+        static let floorRim    = SKColor(red: 0.30, green: 0.45, blue: 0.85, alpha: 1)
+        static let grid        = SKColor(red: 0.42, green: 0.60, blue: 1.00, alpha: 1)
 
-        // Zdi: elektrická azurová s modrým bloomem.
-        static let wall        = SKColor(red: 0.62, green: 0.85, blue: 1.00, alpha: 1)
-        static let wallGlow    = SKColor(red: 0.20, green: 0.55, blue: 1.00, alpha: 1)
-        static let island      = SKColor(red: 0.45, green: 0.62, blue: 0.95, alpha: 1)
+        // Zdi: ledově bílé tenké jádro, chladný modrý dech kolem.
+        static let wall        = SKColor(red: 0.80, green: 0.89, blue: 1.00, alpha: 1)
+        static let wallGlow    = SKColor(red: 0.22, green: 0.50, blue: 1.00, alpha: 1)
+        static let island      = SKColor(red: 0.55, green: 0.68, blue: 0.95, alpha: 1)
 
-        // Kulička: bílé jádro, teplá zlatá záře — jediný teplý prvek, drží oko.
+        // Kulička: jediný teplý prvek na chladné desce — drží oko.
         static let ball        = SKColor(red: 1.00, green: 0.99, blue: 0.95, alpha: 1)
-        static let ballCore    = SKColor(red: 1.00, green: 0.94, blue: 0.80, alpha: 1)
-        static let ballGlow    = SKColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)
+        static let ballCore    = SKColor(red: 1.00, green: 0.93, blue: 0.78, alpha: 1)
+        static let ballGlow    = SKColor(red: 1.00, green: 0.76, blue: 0.40, alpha: 1)
 
-        static let bounce      = SKColor(red: 0.35, green: 0.90, blue: 1.00, alpha: 1)
-        static let rail        = SKColor(red: 1.00, green: 0.62, blue: 0.28, alpha: 1)
-        static let goal        = SKColor(red: 1.00, green: 0.26, blue: 0.46, alpha: 1)
-        static let goalDim     = SKColor(red: 0.40, green: 0.26, blue: 0.40, alpha: 1)
-        static let danger      = SKColor(red: 1.00, green: 0.14, blue: 0.30, alpha: 1)
-        static let seam        = SKColor(white: 1, alpha: 0.08)
+        // Odraz patří k ledu světa, svod k energii kuličky.
+        static let bounce      = SKColor(red: 0.62, green: 0.86, blue: 1.00, alpha: 1)
+        static let rail        = SKColor(red: 1.00, green: 0.70, blue: 0.32, alpha: 1)
+        static let goal        = SKColor(red: 1.00, green: 0.30, blue: 0.42, alpha: 1)
+        static let goalDim     = SKColor(red: 0.42, green: 0.28, blue: 0.38, alpha: 1)
+        static let danger      = SKColor(red: 1.00, green: 0.16, blue: 0.30, alpha: 1)
+        static let seam        = SKColor(white: 1, alpha: 0.07)
     }
 
     // MARK: - Textury (generují se jednou z gradientů)
@@ -189,8 +192,8 @@ public final class ArenaScene: SKScene {
 
         serveRing.fillColor = .clear
         serveRing.strokeColor = Palette.wall
-        serveRing.lineWidth = 1.4
-        serveRing.glowWidth = viewport.length(0.9)
+        serveRing.lineWidth = 1.0
+        serveRing.glowWidth = viewport.length(0.5)
         serveRing.blendMode = .add
         serveRing.zPosition = 9
         serveRing.isHidden = true
@@ -221,7 +224,7 @@ public final class ArenaScene: SKScene {
         let halo = SKShapeNode(rect: rect.insetBy(dx: -viewport.length(3),
                                                   dy: -viewport.length(3)),
                                cornerRadius: radius + viewport.length(3))
-        halo.fillColor = Palette.floorRim.withAlphaComponent(0.10)
+        halo.fillColor = Palette.floorRim.withAlphaComponent(0.06)
         halo.strokeColor = .clear
         halo.blendMode = .add
         floorNode.addChild(halo)
@@ -243,12 +246,12 @@ public final class ArenaScene: SKScene {
 
         crop.addChild(makeGrid(in: rect, spacingMM: 18))
 
-        // Rim: tenká zářivá obruba desky.
+        // Rim: vlasová zářivá obruba desky.
         let rim = SKShapeNode(rect: rect, cornerRadius: radius)
         rim.fillColor = .clear
-        rim.strokeColor = Palette.floorRim.withAlphaComponent(0.6)
-        rim.lineWidth = 1.2
-        rim.glowWidth = viewport.length(0.8)
+        rim.strokeColor = Palette.floorRim.withAlphaComponent(0.42)
+        rim.lineWidth = 1.0
+        rim.glowWidth = viewport.length(0.5)
         rim.blendMode = .add
         floorNode.addChild(rim)
     }
@@ -271,8 +274,8 @@ public final class ArenaScene: SKScene {
             y += step
         }
         let grid = SKShapeNode(path: path)
-        grid.strokeColor = Palette.grid.withAlphaComponent(0.06)
-        grid.lineWidth = 0.75
+        grid.strokeColor = Palette.grid.withAlphaComponent(0.035)
+        grid.lineWidth = 0.6
         grid.blendMode = .add
         return grid
     }
@@ -333,16 +336,16 @@ public final class ArenaScene: SKScene {
             // Branka se pak čte jako brána, ne jako obyčejná čára ve zdi.
             for endpoint in [goal.mouth.a, goal.mouth.b] {
                 goalPath.move(to: viewport.point(endpoint))
-                goalPath.addLine(to: viewport.point(endpoint - goal.outward * 2.2))
+                goalPath.addLine(to: viewport.point(endpoint - goal.outward * 1.8))
             }
 
             // Na sdíleném telefonu jsou „moje" obě branky — sedí u něj oba hráči.
             let isMine = sharedScreen || goal.ownerIndex == localPlayer
             let node = SKShapeNode(path: goalPath)
             node.strokeColor = isMine ? Palette.goal : Palette.goalDim
-            node.lineWidth = viewport.length(1.2)
+            node.lineWidth = viewport.length(0.9)
             node.lineCap = .round
-            node.glowWidth = viewport.length(isMine ? 1.6 : 0.5)
+            node.glowWidth = viewport.length(isMine ? 1.0 : 0.3)
             node.blendMode = .add
 
             // Vlastní branka pomalu „dýchá", ať ji hráč najde očima.
@@ -368,16 +371,16 @@ public final class ArenaScene: SKScene {
         let center = goal.center - goal.outward * 4.5
 
         let track = SKShapeNode(path: inkBarPath(center: center, along: along, fraction: 1))
-        track.strokeColor = SKColor(white: 1, alpha: 0.10)
-        track.lineWidth = viewport.length(0.9)
+        track.strokeColor = SKColor(white: 1, alpha: 0.08)
+        track.lineWidth = viewport.length(0.6)
         track.lineCap = .round
         wallsNode.addChild(track)
 
         let bar = SKShapeNode(path: track.path!)
         bar.strokeColor = Palette.ballGlow
-        bar.lineWidth = viewport.length(0.9)
+        bar.lineWidth = viewport.length(0.6)
         bar.lineCap = .round
-        bar.glowWidth = viewport.length(0.5)
+        bar.glowWidth = viewport.length(0.3)
         bar.blendMode = .add
         wallsNode.addChild(bar)
 
@@ -398,25 +401,25 @@ public final class ArenaScene: SKScene {
     private func wallLayers(path: CGPath, color: SKColor, glow: SKColor) -> [SKShapeNode] {
         let bloom = SKShapeNode(path: path)
         bloom.strokeColor = glow
-        bloom.lineWidth = viewport.length(1.1)
+        bloom.lineWidth = viewport.length(0.85)
         bloom.lineCap = .round
         bloom.lineJoin = .round
-        bloom.glowWidth = viewport.length(2.6)
+        bloom.glowWidth = viewport.length(1.5)
         bloom.blendMode = .add
-        bloom.alpha = 0.22
+        bloom.alpha = 0.12
 
         let halo = SKShapeNode(path: path)
         halo.strokeColor = glow
-        halo.lineWidth = viewport.length(0.9)
+        halo.lineWidth = viewport.length(0.65)
         halo.lineCap = .round
         halo.lineJoin = .round
-        halo.glowWidth = viewport.length(1.0)
+        halo.glowWidth = viewport.length(0.6)
         halo.blendMode = .add
-        halo.alpha = 0.55
+        halo.alpha = 0.32
 
         let core = SKShapeNode(path: path)
         core.strokeColor = color
-        core.lineWidth = viewport.length(0.7)
+        core.lineWidth = viewport.length(0.5)
         core.lineCap = .round
         core.lineJoin = .round
 
@@ -427,17 +430,17 @@ public final class ArenaScene: SKScene {
         let radius = viewport.length(ArenaRules.ballRadius)
 
         // Měkká zlatá záře kolem — dává kuličce „světlo", které vrhá do okolí.
-        let halo = SKShapeNode(circleOfRadius: radius * 2.2)
-        halo.fillColor = Palette.ballGlow.withAlphaComponent(0.22)
+        let halo = SKShapeNode(circleOfRadius: radius * 1.9)
+        halo.fillColor = Palette.ballGlow.withAlphaComponent(0.16)
         halo.strokeColor = .clear
         halo.blendMode = .add
-        halo.glowWidth = radius * 1.1
+        halo.glowWidth = radius * 0.8
         halo.name = "halo"
         ballNode.addChild(halo)
 
         // Zářivé jádro z gradientu: bílý střed → teplá zlatá → průhledno.
         let glow = SKSpriteNode(texture: ballGlowTexture(radius: radius),
-                                size: CGSize(width: radius * 4, height: radius * 4))
+                                size: CGSize(width: radius * 3.4, height: radius * 3.4))
         glow.blendMode = .add
         glow.name = "glow"
         ballNode.addChild(glow)
@@ -461,7 +464,7 @@ public final class ArenaScene: SKScene {
         trailNode.fillColor = Palette.ballGlow
         trailNode.strokeColor = .clear
         trailNode.blendMode = .add
-        trailNode.alpha = 0.5
+        trailNode.alpha = 0.38
 
         lastBallRadius = ArenaRules.ballRadius
     }
@@ -472,9 +475,9 @@ public final class ArenaScene: SKScene {
     }
 
     private func ballGlowTexture(radius: CGFloat) -> SKTexture {
-        radialTexture(diameter: radius * 4,
+        radialTexture(diameter: radius * 3.4,
                       colors: [Palette.ball, Palette.ballCore, Palette.ballGlow, .clear],
-                      locations: [0, 0.22, 0.5, 1])
+                      locations: [0, 0.24, 0.52, 1])
     }
 
     /// Překreslí kuličku, když se změnil poloměr (ladicí panel). Levné, běží jen
@@ -484,13 +487,13 @@ public final class ArenaScene: SKScene {
         let radius = viewport.length(ArenaRules.ballRadius)
         ballNode.path = ballCorePath(radius: radius)
         if let halo = ballNode.childNode(withName: "halo") as? SKShapeNode {
-            halo.path = CGPath(ellipseIn: CGRect(x: -radius * 2.2, y: -radius * 2.2,
-                                                 width: radius * 4.4, height: radius * 4.4),
+            halo.path = CGPath(ellipseIn: CGRect(x: -radius * 1.9, y: -radius * 1.9,
+                                                 width: radius * 3.8, height: radius * 3.8),
                                transform: nil)
         }
         if let glow = ballNode.childNode(withName: "glow") as? SKSpriteNode {
             glow.texture = ballGlowTexture(radius: radius)
-            glow.size = CGSize(width: radius * 4, height: radius * 4)
+            glow.size = CGSize(width: radius * 3.4, height: radius * 3.4)
         }
         if let spec = ballNode.childNode(withName: "spec") as? SKShapeNode {
             spec.path = CGPath(ellipseIn: CGRect(x: -radius * 0.34, y: -radius * 0.34,
@@ -562,8 +565,11 @@ public final class ArenaScene: SKScene {
                 strokeTap.impactOccurred()
                 spark(at: point, color: Palette.bounce, strength: 1)
             case .railed(let point, _):
+                strokeTap.impactOccurred()
+                spark(at: point, color: Palette.rail, strength: 0.8)
+            case .railLaunched(let point, _):
                 railTap.impactOccurred()
-                spark(at: point, color: Palette.rail, strength: 1.3)
+                spark(at: point, color: Palette.rail, strength: 1.4)
             }
         }
     }
@@ -588,11 +594,11 @@ public final class ArenaScene: SKScene {
             ? CGFloat(max(0, min(1, 1 - (scale - ArenaRules.slowMotionScale) / denom)))
             : 0
         let glow = CGFloat(VisualTuning.glowScale)
-        ballNode.glowWidth = viewport.length(ArenaRules.ballRadius) * (0.4 + alarm * 1.8) * glow
+        ballNode.glowWidth = viewport.length(ArenaRules.ballRadius) * (0.3 + alarm * 1.2) * glow
         if let halo = ballNode.childNode(withName: "halo") as? SKShapeNode {
-            halo.alpha = (0.22 + alarm * 0.3) * glow
+            halo.alpha = (0.16 + alarm * 0.26) * glow
         }
-        dangerNode.alpha = alarm * 0.5
+        dangerNode.alpha = alarm * 0.35
 
         renderServe()
         renderTrail()
@@ -611,13 +617,13 @@ public final class ArenaScene: SKScene {
         }
 
         let f = max(0, min(1, remaining / max(0.001, ArenaRules.serveFreezeSeconds)))
-        let r = viewport.length(ArenaRules.ballRadius) * (2.5 + 6 * CGFloat(f))
+        let r = viewport.length(ArenaRules.ballRadius) * (2.2 + 4 * CGFloat(f))
         serveRing.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r),
                                 transform: nil)
         serveRing.position = ballNode.position
-        serveRing.alpha = 0.15 + 0.65 * (1 - CGFloat(f))
+        serveRing.alpha = 0.12 + 0.5 * (1 - CGFloat(f))
         serveRing.isHidden = false
-        ballNode.setScale(1 + 0.12 * sin((1 - f) * .pi * 4))
+        ballNode.setScale(1 + 0.10 * sin((1 - f) * .pi * 4))
     }
 
     /// Překreslí ukazatele inkoustu — jen když se hodnota reálně pohnula.
@@ -691,7 +697,9 @@ public final class ArenaScene: SKScene {
 
         for stroke in state.strokes {
             let node = strokeNodes[stroke.id] ?? makeStrokeNode(stroke)
-            node.alpha = CGFloat(stroke.remainingLife(at: state.time))
+            // Čára, po které kulička právě jede, svítí naplno — je „aktivní".
+            let ridden = state.riding?.strokeID == stroke.id
+            node.alpha = ridden ? 1 : CGFloat(stroke.remainingLife(at: state.time))
         }
     }
 
@@ -706,10 +714,10 @@ public final class ArenaScene: SKScene {
 
         let node = SKShapeNode(path: path)
         node.strokeColor = stroke.kind == .rail ? Palette.rail : Palette.bounce
-        node.lineWidth = viewport.length(2.0)
+        node.lineWidth = viewport.length(1.3)
         node.lineCap = .round
         node.lineJoin = .round
-        node.glowWidth = viewport.length(1.4)
+        node.glowWidth = viewport.length(0.8)
         node.blendMode = .add
         node.zPosition = 5
 
@@ -722,45 +730,45 @@ public final class ArenaScene: SKScene {
         let base = viewport.length(ArenaRules.ballRadius)
         let origin = viewport.point(world)
 
-        // Rozpínavý prstenec v místě dotyku.
-        let ring = SKShapeNode(circleOfRadius: base * 0.55 * strength)
+        // Rozpínavý prstenec v místě dotyku — decentní, žádný ohňostroj.
+        let ring = SKShapeNode(circleOfRadius: base * 0.5 * strength)
         ring.position = origin
         ring.strokeColor = color
-        ring.lineWidth = 1.3
-        ring.glowWidth = base * 0.5
+        ring.lineWidth = 1.0
+        ring.glowWidth = base * 0.35
         ring.blendMode = .add
         ring.zPosition = 9
         worldNode.addChild(ring)
         ring.run(.sequence([
-            .group([.scale(to: 2.6 * strength, duration: 0.24),
-                    .fadeOut(withDuration: 0.24)]),
+            .group([.scale(to: 2.0 * strength, duration: 0.20),
+                    .fadeOut(withDuration: 0.20)]),
             .removeFromParent()
         ]))
 
-        // Pár střepin, co odletí do stran — z odrazu je „náraz", ne jen bliknutí.
-        let shards = 5
+        // Tři střepiny, co odletí do stran — náznak nárazu, ne exploze.
+        let shards = 3
         for k in 0..<shards {
-            let angle = CGFloat(k) / CGFloat(shards) * .pi * 2 + CGFloat.random(in: -0.35...0.35)
+            let angle = CGFloat(k) / CGFloat(shards) * .pi * 2 + CGFloat.random(in: -0.5...0.5)
             let dir = CGVector(dx: cos(angle), dy: sin(angle))
             let shard = SKShapeNode()
             let p = CGMutablePath()
             p.move(to: .zero)
-            p.addLine(to: CGPoint(x: dir.dx * base * 0.9, y: dir.dy * base * 0.9))
+            p.addLine(to: CGPoint(x: dir.dx * base * 0.7, y: dir.dy * base * 0.7))
             shard.path = p
             shard.position = origin
             shard.strokeColor = color
-            shard.lineWidth = 1.1
+            shard.lineWidth = 0.9
             shard.lineCap = .round
-            shard.glowWidth = base * 0.3
+            shard.glowWidth = base * 0.2
             shard.blendMode = .add
             shard.zPosition = 9
             worldNode.addChild(shard)
 
-            let fly = CGFloat.random(in: 1.6...2.8) * strength
+            let fly = CGFloat.random(in: 1.2...2.0) * strength
             shard.run(.sequence([
                 .group([.move(by: CGVector(dx: dir.dx * base * fly, dy: dir.dy * base * fly),
-                              duration: 0.26),
-                        .fadeOut(withDuration: 0.26)]),
+                              duration: 0.22),
+                        .fadeOut(withDuration: 0.22)]),
                 .removeFromParent()
             ]))
         }
@@ -821,11 +829,11 @@ public final class ArenaScene: SKScene {
             let start = viewport.world(touch.location(in: self))
 
             let node = SKShapeNode()
-            node.strokeColor = SKColor(white: 1, alpha: 0.7)
-            node.lineWidth = viewport.length(1.4)
+            node.strokeColor = SKColor(white: 1, alpha: 0.6)
+            node.lineWidth = viewport.length(1.0)
             node.lineCap = .round
             node.lineJoin = .round
-            node.glowWidth = viewport.length(0.8)
+            node.glowWidth = viewport.length(0.5)
             node.blendMode = .add
             node.zPosition = 6
             worldNode.addChild(node)

@@ -47,13 +47,13 @@ struct MatchScreen: View {
 
     private func livesRow(player: Int) -> some View {
         let remaining = lives.indices.contains(player) ? lives[player] : 0
-        return HStack(spacing: 7) {
+        return HStack(spacing: 6) {
             ForEach(0..<Self.startingLives, id: \.self) { i in
                 Circle()
                     .fill(i < remaining
                           ? Color(red: 1, green: 0.85, blue: 0.55)
-                          : .white.opacity(0.14))
-                    .frame(width: 9, height: 9)
+                          : .white.opacity(0.12))
+                    .frame(width: 7, height: 7)
             }
         }
     }

@@ -381,12 +381,13 @@ final class SimulationTests: XCTestCase {
         XCTAssertTrue(state.strokes.isEmpty, "Čára po dotyku kuličky nezmizela")
     }
 
-    /// Svod má kuličku zrychlit — je to útočný nástroj.
+    /// Svod kuličku chytne, sveze po sobě a na konci vystřelí rychlejší,
+    /// než přiletěla — je to útočný nástroj.
     func testRailBoostsTheBall() {
         var (simulation, state) = makeGame()
 
         state.ball = Ball(position: simulation.geometry.bounds.center,
-                          velocity: Vec2(300, 0))
+                          velocity: Vec2(ArenaRules.launchSpeed, 0))
         let speedBefore = state.ball.speed
 
         // Svod postavíme kuličce přímo do cesty.
@@ -395,10 +396,53 @@ final class SimulationTests: XCTestCase {
                                 points: [hitPoint + Vec2(0, -25), hitPoint + Vec2(0, 25)],
                                 bornAt: 0, lifetime: 10)]
 
-        for _ in 0..<10 {
-            _ = simulation.step(&state, dt: 1.0 / 60)
+        var caught = false
+        var launched = false
+        for _ in 0..<240 {   // 4 s stačí i na pomalou jízdu
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .railed = event { caught = true }
+                if case .railLaunched = event { launched = true }
+            }
+            if launched { break }
         }
 
-        XCTAssertGreaterThan(state.ball.speed, speedBefore)
+        XCTAssertTrue(caught, "Kulička se svodu vůbec nechytla")
+        XCTAssertTrue(launched, "Jízda po svodu nikdy neskončila vystřelením")
+        XCTAssertGreaterThan(state.ball.speed, speedBefore,
+                             "Svod kuličku nezrychlil")
+        XCTAssertTrue(state.strokes.isEmpty, "Svod se po jízdě nespotřeboval")
+    }
+
+    /// Jízda opravdu kopíruje nakreslený tvar: kulička letí doprava, chytne se
+    /// čáry ve tvaru L a vyletí z jejího konce **doleva** — otočená o 180°.
+    /// Jednorázový odraz by tohle nikdy nedokázal.
+    func testRideFollowsTheDrawnCurve() throws {
+        var (simulation, state) = makeGame()
+        let center = simulation.geometry.bounds.center
+
+        state.ball = Ball(position: center, velocity: Vec2(ArenaRules.launchSpeed, 0))
+
+        // L: nahoru podél cesty kuličky, pak doleva zpátky proti jejímu směru.
+        state.strokes = [Stroke(id: 7, ownerIndex: 0, kind: .rail,
+                                points: [center + Vec2(6, -15),
+                                         center + Vec2(6, 15),
+                                         center + Vec2(-24, 15)],
+                                bornAt: 0, lifetime: 10)]
+
+        var exit: Vec2? = nil
+        for _ in 0..<240 {
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .railLaunched(let at, _) = event { exit = at }
+            }
+            if exit != nil { break }
+        }
+
+        let exitPoint = try XCTUnwrap(exit, "Kulička nedojela na konec L")
+        XCTAssertLessThan(exitPoint.distance(to: center + Vec2(-24, 15)), 1,
+                          "Kulička nevyjela z konce čáry")
+        XCTAssertLessThan(state.ball.velocity.x, 0,
+                          "Po L svodu má kulička letět doleva (otočená o 180°)")
+        XCTAssertLessThan(abs(state.ball.velocity.y), state.ball.speed * 0.3,
+                          "Výstřel z L má být hlavně vodorovný")
     }
 }

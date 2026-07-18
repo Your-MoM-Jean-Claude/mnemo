@@ -5,8 +5,8 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-17 — hratelnost duelu dotažená (výhoz, multitouch,
-inkoust vidět), neonový vizuál, rozpis rychlosti. 28 testů zelených.**
+**Poslední aktualizace: 2026-07-18 — svod je skutečná jízda po křivce, extrémní
+zpomalení (40 mm/s), střídmá trojbarevná paleta. 29 testů zelených.**
 
 ---
 
@@ -54,6 +54,21 @@ hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dok
   rovný → odraz, zahnutý → svod. Inkoust 220 mm, dobíjí 3,5 mm/s (plná zásoba
   přes minutu). Čára vydrží 7 s a vybledne.
 - `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
+
+## Novinky 18. 7.
+
+- **Svod = skutečná jízda po nakreslené křivce.** Dřív kuličku jen jednorázově
+  vystřelil podél trefené úsečky. Teď se kulička čáry **chytne** (`RidingState`
+  ve stavu), jede po lomené čáře (vzorkování `Stroke.sample(atArclength:)`),
+  během jízdy zrychluje (+45 mm/s za s, strop 220), a z konce vystřelí po tečně
+  s boostem 1,25×. Svod se spotřebuje až vystřelením; když mezitím vyprší,
+  jízda prostě skončí. Čára vedená ven z hřiště kuličku pustí (chytí ji obvod).
+  Ridden čára v rendereru svítí naplno. Testy: L-křivka otočí kuličku o 180°.
+- **Extrémní zpomalení:** základ 90 → **40 mm/s** (přelet duelu ~3,5 s),
+  `maxSpeed` 500. Hra je o kreslení, ne o reflexech.
+- **Vizuální kázeň — pryč od „poutě":** tři barvy (led / jantar / korál),
+  zdi ~×0,7 tenčí a bloom na polovinu, mřížka 0,035 alfa, jiskry 3 střepiny
+  místo 5, menší záře kuličky, tenčí čáry hráče (1,3 mm) i ukazatele inkoustu.
 
 ## Novinky 16.–17. 7.
 

@@ -19,8 +19,35 @@ public struct Ball: Equatable, Codable, Sendable {
 public enum GameEvent: Equatable, Sendable {
     case bouncedOffWall(at: Vec2, speed: Double)
     case bouncedOffStroke(at: Vec2, strokeID: UInt64)
+    /// Kulička se chytla svodu a začala se po něm vézt.
     case railed(at: Vec2, strokeID: UInt64)
+    /// Kulička dojela na konec svodu a vystřelila po tečně.
+    case railLaunched(at: Vec2, speed: Double)
     case goal(ownerIndex: Int)
+}
+
+/// Jízda po svodu: kulička se drží nakreslené čáry, jede po ní a zrychluje.
+/// Místo volného letu ji vede lomená čára — proto tu žije poloha jako
+/// vzdálenost podél čáry, ne jako souřadnice.
+public struct RidingState: Equatable, Sendable {
+    /// Po které čáře kulička jede.
+    public var strokeID: UInt64
+
+    /// Kde na čáře je — vzdálenost po lomené čáře od jejího začátku (mm).
+    public var arclength: Double
+
+    /// +1 = po směru kreslení, −1 = proti němu.
+    public var direction: Double
+
+    /// Aktuální rychlost jízdy (mm/s). Během jízdy roste.
+    public var speed: Double
+
+    public init(strokeID: UInt64, arclength: Double, direction: Double, speed: Double) {
+        self.strokeID = strokeID
+        self.arclength = arclength
+        self.direction = direction
+        self.speed = speed
+    }
 }
 
 /// Celý stav hry v jednom balíčku. Vlastní ho host; klientům se posílá
@@ -48,6 +75,9 @@ public struct GameState: Equatable, Sendable {
     /// 0 = žádný výhoz neběží.
     public var serveUntil: Double = 0
 
+    /// Probíhající jízda po svodu. `nil` = kulička letí volně.
+    public var riding: RidingState? = nil
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -64,6 +94,7 @@ public struct GameState: Equatable, Sendable {
     public mutating func resetRally() {
         rallyElapsed = 0
         rallySpeed = ArenaRules.launchSpeed
+        riding = nil
     }
 }
 
@@ -140,6 +171,14 @@ public struct Simulation {
         }
         state.strokes.removeAll { !$0.isAlive(at: state.time) }
 
+        // Jízda po svodu: kuličku vede čára, ne volný let. Kolize ani góly se
+        // neřeší — čáru nakreslil hráč uvnitř hřiště a gól může padnout až po
+        // vystřelení z konce.
+        if state.riding != nil {
+            advanceRide(&state, dt: scaled, events: &events)
+            return events
+        }
+
         // Krok se dělí tak, aby se kulička nikdy neposunula o víc než o svůj
         // poloměr. Jinak by při vysoké rychlosti proletěla zdí, aniž by se jí dotkla.
         let travel = state.ball.speed * scaled
@@ -156,11 +195,61 @@ public struct Simulation {
             }
 
             resolveCollisions(&state, events: &events)
+
+            // Kulička se právě chytla svodu — zbytek kroku už řídí jízda.
+            if state.riding != nil { break }
         }
 
-        enforceSpeedFloor(&state.ball, floor: state.rallySpeed)
-        clampSpeed(&state.ball, to: ArenaRules.maxSpeed)
+        // Během jízdy rychlost vlastní svod; podlaha by ji přepsala.
+        if state.riding == nil {
+            enforceSpeedFloor(&state.ball, floor: state.rallySpeed)
+            clampSpeed(&state.ball, to: ArenaRules.maxSpeed)
+        }
         return events
+    }
+
+    /// Posune jízdu po svodu o `dt` (herního času). Kulička po čáře zrychluje;
+    /// na konci čáry vystřelí po tečně a svod se tím spotřebuje. Když čára
+    /// mezitím vyprší, jízda prostě skončí a kulička letí dál, jak jela.
+    private func advanceRide(_ state: inout GameState, dt: Double, events: inout [GameEvent]) {
+        guard var ride = state.riding,
+              let stroke = state.strokes.first(where: { $0.id == ride.strokeID }) else {
+            state.riding = nil
+            return
+        }
+
+        ride.speed = min(StrokeRules.railMaxSpeed,
+                         ride.speed + StrokeRules.railRideAcceleration * dt)
+        ride.arclength += ride.speed * ride.direction * dt
+
+        let total = stroke.length
+        if ride.arclength <= 0 || ride.arclength >= total {
+            // Konec čáry: vystřelit po tečně, svod zmizí — je spotřebovaný.
+            let endS = min(max(0, ride.arclength), total)
+            guard let end = stroke.sample(atArclength: endS) else {
+                state.riding = nil
+                return
+            }
+            let heading = end.tangent * ride.direction
+            state.ball.position = end.point
+            state.ball.velocity = heading * min(StrokeRules.railMaxSpeed,
+                                                ride.speed * StrokeRules.railExitBoost)
+            state.riding = nil
+            state.strokes.removeAll { $0.id == stroke.id }
+            events.append(.railLaunched(at: end.point, speed: state.ball.speed))
+            return
+        }
+
+        guard let sample = stroke.sample(atArclength: ride.arclength),
+              geometry.bounds.inset(by: state.ball.radius).contains(sample.point) else {
+            // Čára vede ven z hřiště — pusť kuličku, chytí ji normální kolize.
+            state.riding = nil
+            return
+        }
+
+        state.ball.position = sample.point
+        state.ball.velocity = sample.tangent * (ride.speed * ride.direction)
+        state.riding = ride
     }
 
     /// Nedovolí kuličce klesnout pod aktuální sílu výměny. Když skoro stojí
@@ -201,9 +290,9 @@ public struct Simulation {
             events.append(.bouncedOffWall(at: hit.point, speed: state.ball.speed))
         }
 
-        // …a pak hráčovy čáry. Čára je **jednorázová**: jakmile se jí kulička
-        // dotkne, odrazí ji (nebo sveze) a hned mizí. Proto je kreslení volba,
-        // ne trvalá bariéra.
+        // …a pak hráčovy čáry. Odrazová čára je **jednorázová**: dotyk, odraz,
+        // pryč. Svod kuličku **chytne do jízdy** — spotřebuje se až vystřelením
+        // z konce (advanceRide).
         var consumed: Set<UInt64> = []
         for stroke in state.strokes {
             if consumed.contains(stroke.id) { continue }
@@ -217,21 +306,26 @@ public struct Simulation {
                     state.ball.velocity = state.ball.velocity
                         .reflected(normal: hit.normal) * StrokeRules.bounceRestitution
                     events.append(.bouncedOffStroke(at: hit.point, strokeID: stroke.id))
+                    consumed.insert(stroke.id)
 
                 case .rail:
-                    // Svod kuličku neodrazí — svede ji podél sebe a přidá rychlost.
-                    // Odtud pochází to "sklouzne, nabere rychlost a odletí".
+                    // Směr jízdy podle toho, kterým směrem podél čáry kulička
+                    // přiletěla. Rychlost si přinese, ale nikdy míň než výměna.
                     let along = segment.direction
-                    let heading = state.ball.velocity.dot(along) >= 0 ? along : -along
-                    let boosted = state.ball.speed * StrokeRules.railBoost
-
-                    state.ball.velocity = heading * min(boosted, StrokeRules.railMaxSpeed)
+                    let direction: Double = state.ball.velocity.dot(along) >= 0 ? 1 : -1
+                    state.riding = RidingState(
+                        strokeID: stroke.id,
+                        arclength: stroke.arclength(nearest: hit.point),
+                        direction: direction,
+                        speed: max(state.ball.speed, state.rallySpeed)
+                    )
                     events.append(.railed(at: hit.point, strokeID: stroke.id))
                 }
 
-                consumed.insert(stroke.id)
-                break   // čára je spotřebovaná, další její segmenty neřeš
+                break   // dotyk vyřešen, další segmenty téhle čáry neřeš
             }
+            // Jízda začala — další čáry ať kuličku nepřetahují.
+            if state.riding != nil { break }
         }
         state.strokes.removeAll { consumed.contains($0.id) }
     }

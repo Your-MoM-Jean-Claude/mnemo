@@ -65,7 +65,7 @@ struct TuningPanel: View {
             ScrollView {
                 VStack(spacing: 22) {
                     group("Pohyb kuličky") {
-                        slider("Základní rychlost", $tuning.launchSpeed, 40...300, "%.0f")
+                        slider("Základní rychlost", $tuning.launchSpeed, 15...150, "%.0f")
                         slider("Pomalá fáze (s)", $tuning.rampHold, 0...180, "%.0f")
                         slider("Krok náběhu (s)", $tuning.rampWindow, 30...240, "%.0f")
                     }

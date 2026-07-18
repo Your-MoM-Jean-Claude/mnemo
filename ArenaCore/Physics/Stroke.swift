@@ -65,6 +65,45 @@ public struct Stroke: Identifiable, Equatable, Codable, Sendable {
     public func isAlive(at time: Double) -> Bool {
         time - bornAt < lifetime
     }
+
+    // MARK: - Vzorkování pro jízdu po svodu
+
+    /// Bod a tečna ve vzdálenosti `s` mm podél lomené čáry. Tečna míří
+    /// po směru kreslení; `s` mimo rozsah se přichytí ke konci.
+    public func sample(atArclength s: Double) -> (point: Vec2, tangent: Vec2)? {
+        let segs = segments
+        guard !segs.isEmpty else { return nil }
+
+        var remaining = max(0, s)
+        for (index, segment) in segs.enumerated() {
+            let len = segment.length
+            if remaining <= len || index == segs.count - 1 {
+                let t = len > 1e-9 ? min(1, remaining / len) : 0
+                return (segment.a + segment.delta * t, segment.direction)
+            }
+            remaining -= len
+        }
+        return nil
+    }
+
+    /// Vzdálenost podél čáry (mm) k místu, které je nejblíž bodu `p`.
+    /// Odtud začíná jízda, když se kulička čáry chytne.
+    public func arclength(nearest p: Vec2) -> Double {
+        var best = 0.0
+        var bestDistance = Double.infinity
+        var walked = 0.0
+
+        for segment in segments {
+            let closest = segment.closestPoint(to: p)
+            let distance = closest.distance(to: p)
+            if distance < bestDistance {
+                bestDistance = distance
+                best = walked + closest.distance(to: segment.a)
+            }
+            walked += segment.length
+        }
+        return best
+    }
 }
 
 public enum StrokeRules {
@@ -92,13 +131,17 @@ public enum StrokeRules {
     /// Restituce odrazové čáry — kulička se odrazí skoro beze ztráty.
     public static let bounceRestitution: Double = 0.98
 
-    /// O kolik svod kuličku zrychlí, když po něm sjede.
-    /// Tohle je hlavní útočný nástroj hry: dobře nakreslené U kuličku vystřelí.
-    public static let railBoost: Double = 1.09
+    /// Jak rychle jízda po svodu zrychluje (mm/s za každou sekundu jízdy).
+    /// Delší čára = delší jízda = větší výstupní rychlost. Hlavní útočný
+    /// nástroj hry: dobře nakreslené dlouhé U kuličku pořádně rozžene.
+    public static let railRideAcceleration: Double = 45
 
-    /// Nejvyšší rychlost, na kterou smí svod kuličku dostat (mm/s) — jinak by
-    /// se dala rozjet donekonečna a fyzika by začala prolétávat zdmi.
-    public static let railMaxSpeed: Double = ArenaRules.maxSpeed
+    /// Násobek rychlosti při vystřelení z konce svodu.
+    public static let railExitBoost: Double = 1.25
+
+    /// Strop rychlosti ze svodu (mm/s). Schválně hluboko pod fyzikálním
+    /// `maxSpeed` — svod má být útok, který jde uhrát, ne neviditelná střela.
+    public static let railMaxSpeed: Double = 220
 
     /// Rozpozná z tvaru tahu, jestli hráč nakreslil odraz, nebo svod.
     public static func classify(points: [Vec2]) -> Stroke.Kind {

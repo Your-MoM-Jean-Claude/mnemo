@@ -95,10 +95,11 @@ public enum ArenaRules {
     /// Rychlost, na kterou se kulička rozjede po výhozu (mm/s).
     ///
     /// **Pozor na měřítko.** Hřiště není monitor — dva telefony na stole měří
-    /// dohromady jako dlaň. Kulička začíná klidně a v čase nabírá sílu (ramp).
-    /// Základní (nejpomalejší) rychlost kuličky (mm/s). Takhle pomalu jede
-    /// celou úvodní fázi. `var` kvůli ladicímu panelu.
-    public static var launchSpeed: Double = 90
+    /// dohromady jako dlaň. Základní (nejpomalejší) rychlost kuličky; takhle
+    /// pomalu jede celou úvodní fázi. 40 mm/s = přelet duelové arény ~3,5 s —
+    /// schválně extrémně pomalu, hra je o kreslení, ne o reflexech.
+    /// `var` kvůli ladicímu panelu.
+    public static var launchSpeed: Double = 40
 
     /// Jak dlouho kulička jede úplně pomalu, než začne zrychlovat (s).
     public static var rampHoldSeconds: Double = 90
@@ -114,7 +115,7 @@ public enum ArenaRules {
 
     /// Strop rychlosti (mm/s). Nad ním by hra přestala být hratelná
     /// a fyzika by začala prolétávat zdmi.
-    public static var maxSpeed: Double = 900
+    public static var maxSpeed: Double = 500
 
     /// Pauza výhozu (s): po gólu i na začátku zápasu kulička stojí na středu
     /// a prstenec odpočítává start. Hráči se nadechnou, přečtou skóre a můžou
