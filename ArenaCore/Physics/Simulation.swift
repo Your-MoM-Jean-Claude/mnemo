@@ -86,6 +86,10 @@ public struct GameState: Equatable, Sendable {
     /// mezi odpaly, aby se nedala prstem „nést" přes hřiště.
     public var lastPaddleHit: Double = -100
 
+    /// Kdo už v prakovém režimu vystřelil a čeká, až kulička opustí jeho
+    /// telefon. Jeden výstřel na návštěvu — proto se musí mířit, ne mačkat.
+    public var slingUsed: [Bool]
+
     /// Kolik hráčů je pořád ve hře.
     public var alivePlayers: [Int] {
         lives.indices.filter { lives[$0] > 0 }
@@ -95,6 +99,7 @@ public struct GameState: Equatable, Sendable {
         self.ball = ball
         self.ink = Array(repeating: InkTank(), count: playerCount)
         self.lives = Array(repeating: livesEach, count: playerCount)
+        self.slingUsed = Array(repeating: false, count: playerCount)
         self.rallySpeed = ArenaRules.launchSpeed
     }
 
@@ -104,6 +109,7 @@ public struct GameState: Equatable, Sendable {
         rallySpeed = ArenaRules.launchSpeed
         riding = nil
         lastStrokeTouch = time   // vlnění se počítá od nového rozehrání
+        slingUsed = Array(repeating: false, count: slingUsed.count)
     }
 }
 
@@ -118,9 +124,21 @@ public struct Simulation {
     /// když u telefonu není nikdo, kdo by bránil.
     public var goalsAreSolid: Bool = false
 
-    public init(geometry: ArenaGeometry, goalsAreSolid: Bool = false) {
+    /// Displeje jednotlivých hráčů ve světě (mm) — `table.seats[i].screenRect`.
+    /// Podle nich se pozná, na čím telefonu kulička zrovna je: prak se dobíjí,
+    /// až mu kulička z displeje odejde.
+    public var zones: [Rect] = []
+
+    public init(geometry: ArenaGeometry, goalsAreSolid: Bool = false, zones: [Rect] = []) {
         self.geometry = geometry
         self.goalsAreSolid = goalsAreSolid
+        self.zones = zones
+    }
+
+    /// Na čím telefonu bod leží. `nil` = ve spáře mezi telefony (mrtvý pás),
+    /// kde kulička nepatří nikomu.
+    public func zoneOwner(of point: Vec2) -> Int? {
+        zones.firstIndex { $0.contains(point) }
     }
 
     /// Statická geometrie pro kolize. V sandboxu přidá i ústí branek, takže
@@ -179,6 +197,7 @@ public struct Simulation {
             state.ink[index].refill(dt: scaled)
         }
         state.strokes.removeAll { !$0.isAlive(at: state.time) }
+        rechargeSlings(&state)
 
         // Jízda po svodu: kuličku vede čára, ne volný let. Kolize ani góly se
         // neřeší — čáru nakreslil hráč uvnitř hřiště a gól může padnout až po
@@ -317,6 +336,89 @@ public struct Simulation {
         state.lastStrokeTouch = state.time   // odpal se počítá jako pozornost
         state.riding = nil                   // odpal kuličku strhne i ze svodu
         return true
+    }
+
+    // MARK: - Prak
+
+    /// Smí tenhle hráč právě teď vystřelit z praku? Musí mít kuličku na svém
+    /// displeji a nesmí ji mít „vystřílenou" (jeden výstřel na návštěvu).
+    public func canSling(_ state: GameState, player: Int) -> Bool {
+        guard state.time >= state.serveUntil,
+              state.slingUsed.indices.contains(player),
+              !state.slingUsed[player] else { return false }
+        return zoneOwner(of: state.ball.position) == player
+    }
+
+    /// Výstřel z praku. `direction` je směr letu (ne směr natažení — otočení
+    /// řeší vstupní vrstva), `pull` je délka natažení v mm.
+    @discardableResult
+    public func sling(_ state: inout GameState, player: Int,
+                      direction: Vec2, pull: Double) -> Bool {
+        guard canSling(state, player: player), direction.length > 1e-6 else { return false }
+
+        state.ball.velocity = direction.normalized * ArenaRules.slingSpeed(forPull: pull)
+        state.slingUsed[player] = true
+        state.riding = nil                   // prak kuličku strhne i ze svodu
+        state.lastStrokeTouch = state.time
+        return true
+    }
+
+    /// Dobije prak každému, komu kulička odešla z displeje. Tohle je celé
+    /// pravidlo „jeden výstřel, dokud míček neopustí tvůj telefon".
+    private func rechargeSlings(_ state: inout GameState) {
+        let owner = zoneOwner(of: state.ball.position)
+        for player in state.slingUsed.indices where owner != player {
+            state.slingUsed[player] = false
+        }
+    }
+
+    /// Kudy kulička poletí, když ji teď vystřelíš. Počítá i odrazy od zdí,
+    /// takže se dá mířit „přes bandu" — v tom je celá radost z míření.
+    ///
+    /// Čáry hráčů se do náhledu **nezapočítávají**: jsou pomíjivé a náhled by
+    /// sliboval dráhu, která do vteřiny neplatí.
+    public func predictPath(from start: Vec2, direction: Vec2,
+                            distance: Double = ArenaRules.slingPreviewDistance,
+                            radius: Double = ArenaRules.ballRadius) -> [Vec2] {
+        guard direction.length > 1e-6 else { return [] }
+
+        var position = start
+        var heading = direction.normalized
+        var travelled = 0.0
+        var path: [Vec2] = [start]
+        let step = max(0.5, radius * 0.7)
+
+        while travelled < distance {
+            position += heading * step
+            travelled += step
+
+            // Gól ukončí náhled — dál už dráha nepokračuje.
+            if !goalsAreSolid, geometry.goals.contains(where: { goal in
+                let toBall = position - goal.center
+                guard toBall.dot(goal.outward) > 0 else { return false }
+                return abs(toBall.dot(goal.outward.perpendicular))
+                    < ArenaRules.goalWidth / 2 + radius
+            }) {
+                path.append(position)
+                break
+            }
+
+            for segment in collisionSegments {
+                let closest = segment.closestPoint(to: position)
+                let offset = position - closest
+                let distanceToWall = offset.length
+                guard distanceToWall < radius else { continue }
+
+                let normal = distanceToWall > 1e-6 ? offset / distanceToWall : segment.normal
+                position += normal * (radius - distanceToWall + 0.01)
+                heading = heading.reflected(normal: normal).normalized
+                path.append(position)
+                break
+            }
+        }
+
+        path.append(position)
+        return path
     }
 
     /// Nedovolí kuličce klesnout pod aktuální sílu výměny. Když skoro stojí

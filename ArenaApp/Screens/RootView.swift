@@ -188,6 +188,13 @@ private struct ModeView: View {
                     MatchScreen(phone: phone, controlMode: .paddle)
                 }
 
+                ModeCard(title: "Duel — prak",
+                         subtitle: "Přidrž, natáhni, zamiř. Jedna rána, dokud ti kulička neodejde.",
+                         icon: "target",
+                         enabled: true) {
+                    MatchScreen(phone: phone, controlMode: .sling)
+                }
+
                 ModeCard(title: "Proti sobě (více telefonů)",
                          subtitle: "Až budou dva. Přes Wi-Fi, bez internetu.",
                          icon: "iphone.gen3.radiowaves.left.and.right",

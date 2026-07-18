@@ -164,6 +164,27 @@ public enum ArenaRules {
     /// kulička „nést" prstem přes celé hřiště.
     public static var paddleCooldown: Double = 0.25
 
+    // MARK: - Prak (režim Angry Birds)
+
+    /// Jak daleko se dá prstem natáhnout (mm). Delší tah už sílu nepřidá,
+    /// takže se nedá „přetáhnout" mimo displej.
+    public static var slingMaxPull: Double = 45
+
+    /// Nejslabší a nejsilnější výstřel z praku (mm/s). Rozsah je široký —
+    /// dávkování síly je celá dovednost režimu.
+    public static var slingMinSpeed: Double = 45
+    public static var slingMaxSpeed: Double = 300
+
+    /// Jak daleko dopředu se kreslí náhled dráhy (mm). Konečná délka je
+    /// důležitá: hráč má vidět pár odrazů, ne celou budoucnost.
+    public static var slingPreviewDistance: Double = 260
+
+    /// Rychlost výstřelu podle toho, jak daleko hráč natáhl.
+    public static func slingSpeed(forPull pull: Double) -> Double {
+        let t = min(1, max(0, pull / slingMaxPull))
+        return slingMinSpeed + (slingMaxSpeed - slingMinSpeed) * t
+    }
+
     /// Cílová rychlost výměny podle toho, jak dlouho už běží (rozpis rychlosti).
     ///
     /// Prvních `rampHoldSeconds` sekund jede kulička základní rychlostí. Pak

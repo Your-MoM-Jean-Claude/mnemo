@@ -77,11 +77,18 @@ public struct GodViewScreen: View {
         let scene = ArenaScene(size: size)
         scene.configure(table: table,
                         geometry: geometry,
-                        state: GameState(ball: ball, playerCount: table.playerCount),
+                        // Hodně životů: God View je ladicí pohled, má běžet
+                        // pořád dokola, ne skončit po třech gólech.
+                        state: GameState(ball: ball,
+                                         playerCount: table.playerCount,
+                                         livesEach: 99),
                         viewport: .god(table: table, screenSize: size, padding: 30),
                         localPlayer: 0,
                         isAuthoritative: true,
-                        sandbox: true)   // branky zapečetěné, žádné auto-góly
+                        // Branky platí i tady. Dřív byl God View „sandbox" se
+                        // zapečetěnými brankami — jenže právě v něm se hra
+                        // testuje, takže se prostě nedal dát gól.
+                        sandbox: false)
         return scene
     }
 

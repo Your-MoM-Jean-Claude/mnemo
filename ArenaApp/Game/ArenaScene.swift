@@ -59,6 +59,11 @@ public final class ArenaScene: SKScene {
     /// Pálkovací režim: kroužek pod prstem, kterým se odpaluje.
     private var paddleNodes: [ObjectIdentifier: SKShapeNode] = [:]
 
+    /// Prak: náhled dráhy (tečkovaná), gumy praku a prstenec nabité kuličky.
+    private let aimPathNode = SKShapeNode()
+    private let aimBandNode = SKShapeNode()
+    private let slingReadyRing = SKShapeNode()
+
     /// Ukazatele inkoustu: zářivá linka před brankou každého hráče.
     /// `inkBarAnchors` drží světové souřadnice, ať se dá cesta přepočítat.
     private var inkBars: [Int: SKShapeNode] = [:]
@@ -95,17 +100,31 @@ public final class ArenaScene: SKScene {
     private var activeDraws: [ObjectIdentifier: DrawInProgress] = [:]
     private var nextStrokeID: UInt64 = 1
 
-    /// Čím hráč hraje. `draw` = kreslí čáry, `paddle` = odpaluje kuličku prstem.
-    /// Volí se před zápasem; fyzika i renderer jsou pro obojí stejné.
+    /// Čím hráč hraje. Volí se před zápasem; fyzika i renderer jsou stejné.
     public enum ControlMode {
+        /// Kreslí čáry: rovná odrazí, oblouk sveze.
         case draw
+        /// Odpaluje kuličku prstem jako pálkou.
         case paddle
+        /// Prak à la Angry Birds: přidrž, natáhni, zamiř, pusť.
+        case sling
     }
 
     private var controlMode: ControlMode = .draw
 
     /// Poslední poloha každého prstu ve světě — z ní se počítá švih při odpalu.
     private var fingerHistory: [ObjectIdentifier: (point: Vec2, time: TimeInterval)] = [:]
+
+    /// Rozdělané míření prakem. Drží se jen jedno — prak je jeden.
+    private struct Aim {
+        let touch: ObjectIdentifier
+        let player: Int
+        let origin: Vec2       // kde prst začal táhnout
+        var direction: Vec2    // kam kulička poletí (opak natažení)
+        var pull: Double       // jak daleko je natažené (mm)
+    }
+
+    private var aim: Aim?
 
     // MARK: - Hmat
 
@@ -197,7 +216,11 @@ public final class ArenaScene: SKScene {
     ) {
         self.table = table
         self.viewport = viewport
-        self.simulation = Simulation(geometry: geometry, goalsAreSolid: sandbox)
+        // Zóny = displeje hráčů. Podle nich se dobíjí prak („dokud kulička
+        // neopustí tvůj telefon").
+        self.simulation = Simulation(geometry: geometry,
+                                     goalsAreSolid: sandbox,
+                                     zones: table.seats.map(\.screenRect))
         self.state = state
         self.localPlayer = localPlayer
         self.isAuthoritative = isAuthoritative
@@ -235,6 +258,30 @@ public final class ArenaScene: SKScene {
         serveRing.zPosition = 9
         serveRing.isHidden = true
         worldNode.addChild(serveRing)
+
+        // Prak: náhled dráhy, gumy a prstenec „máš nabito".
+        aimPathNode.strokeColor = SKColor.white.withAlphaComponent(0.55)
+        aimPathNode.lineWidth = 1.2
+        aimPathNode.lineCap = .round
+        aimPathNode.blendMode = .add
+        aimPathNode.zPosition = 7
+        aimPathNode.isHidden = true
+        worldNode.addChild(aimPathNode)
+
+        aimBandNode.lineWidth = viewport.length(0.9)
+        aimBandNode.lineCap = .round
+        aimBandNode.blendMode = .add
+        aimBandNode.zPosition = 8
+        aimBandNode.isHidden = true
+        worldNode.addChild(aimBandNode)
+
+        slingReadyRing.fillColor = .clear
+        slingReadyRing.strokeColor = Palette.bounce.withAlphaComponent(0.6)
+        slingReadyRing.lineWidth = 1.1
+        slingReadyRing.blendMode = .add
+        slingReadyRing.zPosition = 7
+        slingReadyRing.isHidden = true
+        worldNode.addChild(slingReadyRing)
 
         buildFloor()
         buildBackgroundNumbers()
@@ -776,6 +823,7 @@ public final class ArenaScene: SKScene {
         renderStrokes()
         renderInk()
         renderBackgroundNumbers()
+        renderAim()
     }
 
     /// Obří číslice v pozadí: skóre a inkoust v procentech. Přepisuje se jen
@@ -1000,17 +1048,47 @@ public final class ArenaScene: SKScene {
             .moveBy(x: -a * 0.7, y: -a * 0.4, duration: 0.09),
         ]))
 
-        // Nové rozehrání ze středu, směrem pryč od toho, kdo dostal gól.
-        // Kulička chvíli stojí (výhoz) — oba se nadechnou a přečtou skóre.
-        let goal = simulation.geometry.goals.first { $0.ownerIndex == index }
-        let away = goal.map { -$0.outward } ?? Vec2(0, 1)
+        announceGoal()
 
+        // Nový začátek: kulička ze středu **náhodným směrem**, aby žádné
+        // rozehrání nikoho systematicky nezvýhodňovalo. Chvíli stojí (výhoz),
+        // takže oba stihnou přečíst skóre a připravit se.
+        let angle = Double.random(in: 0..<(2 * .pi))
         state.ball = Ball(position: startPosition(),
-                          velocity: away * ArenaRules.launchSpeed)
+                          velocity: Vec2(cos(angle), sin(angle)) * ArenaRules.launchSpeed)
         state.strokes.removeAll()
         state.resetRally()   // síla kuličky zase od klidu
         state.serveUntil = state.time + ArenaRules.serveFreezeSeconds
         trail.removeAll()
+    }
+
+    /// Ohlášení gólu — velké písmo přes hřiště, čitelné z obou stran stolu.
+    /// Bez něj hráči nepoznají, že se něco stalo, a jen se diví, kde je kulička.
+    private func announceGoal() {
+        for flip in [false, true] {
+            let label = SKLabelNode(text: "GÓL")
+            label.fontName = "AvenirNext-Heavy"
+            label.fontSize = min(size.width, size.height) * 0.13
+            label.fontColor = Palette.goal
+            label.horizontalAlignmentMode = .center
+            label.verticalAlignmentMode = .center
+            label.position = CGPoint(x: size.width / 2,
+                                     y: size.height / 2 + (flip ? 1 : -1) * size.height * 0.16)
+            label.zRotation = flip ? .pi : 0
+            label.zPosition = 70
+            label.setScale(0.7)
+            label.alpha = 0
+            addChild(label)
+
+            label.run(.sequence([
+                .group([.fadeIn(withDuration: 0.12),
+                        .scale(to: 1.0, duration: 0.22)]),
+                .wait(forDuration: 0.55),
+                .group([.fadeOut(withDuration: 0.3),
+                        .scale(to: 1.12, duration: 0.3)]),
+                .removeFromParent()
+            ]))
+        }
     }
 
     /// Střed hřiště, ale u větrníku posunutý mimo ostrov, ať kulička nezačne v něm.
@@ -1022,9 +1100,15 @@ public final class ArenaScene: SKScene {
     // MARK: - Kreslení prstem
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard controlMode == .draw else {
+        switch controlMode {
+        case .paddle:
             beginPaddles(touches)
             return
+        case .sling:
+            beginAim(touches)
+            return
+        case .draw:
+            break
         }
 
         for touch in touches {
@@ -1063,9 +1147,15 @@ public final class ArenaScene: SKScene {
     }
 
     public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard controlMode == .draw else {
+        switch controlMode {
+        case .paddle:
             movePaddles(touches)
             return
+        case .sling:
+            moveAim(touches)
+            return
+        case .draw:
+            break
         }
 
         for touch in touches {
@@ -1092,9 +1182,15 @@ public final class ArenaScene: SKScene {
     }
 
     public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard controlMode == .draw else {
+        switch controlMode {
+        case .paddle:
             endPaddles(touches)
             return
+        case .sling:
+            releaseAim(touches)
+            return
+        case .draw:
+            break
         }
         for touch in touches {
             finishDrawing(for: touch)
@@ -1102,9 +1198,15 @@ public final class ArenaScene: SKScene {
     }
 
     public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard controlMode == .draw else {
+        switch controlMode {
+        case .paddle:
             endPaddles(touches)
             return
+        case .sling:
+            cancelAim(touches)
+            return
+        case .draw:
+            break
         }
         for touch in touches {
             if let draw = activeDraws.removeValue(forKey: ObjectIdentifier(touch)) {
@@ -1172,6 +1274,132 @@ public final class ArenaScene: SKScene {
                 ring.run(.sequence([.fadeOut(withDuration: 0.15), .removeFromParent()]))
             }
         }
+    }
+
+    // MARK: - Prak (režim Angry Birds)
+
+    /// Přidržení = natažení praku. Střílet smí jen ten, kdo má kuličku na svém
+    /// displeji a ještě nevystřelil — kontrolu vlastní jádro (`canSling`).
+    private func beginAim(_ touches: Set<UITouch>) {
+        guard aim == nil, let touch = touches.first else { return }
+
+        let point = viewport.world(touch.location(in: self))
+        let player = sharedScreen ? ownerNearest(to: point) : localPlayer
+        guard simulation.canSling(state, player: player) else {
+            // Nemáš nabito — krátce ukaž kuličku, ať je vidět, čí je.
+            slingReadyRing.run(.sequence([
+                .fadeAlpha(to: 0.0, duration: 0.12),
+                .fadeAlpha(to: 1.0, duration: 0.12)
+            ]))
+            return
+        }
+
+        aim = Aim(touch: ObjectIdentifier(touch), player: player,
+                  origin: point, direction: .zero, pull: 0)
+        strokeTap.impactOccurred()
+    }
+
+    /// Tah prstem míří: kulička poletí **proti** směru natažení, jako z praku.
+    private func moveAim(_ touches: Set<UITouch>) {
+        guard var current = aim,
+              let touch = touches.first(where: { ObjectIdentifier($0) == current.touch })
+        else { return }
+
+        let point = viewport.world(touch.location(in: self))
+        let pullVector = current.origin - point          // opačně = jako guma
+        current.pull = min(ArenaRules.slingMaxPull, pullVector.length)
+        current.direction = pullVector.length > 1e-6 ? pullVector.normalized : .zero
+        aim = current
+    }
+
+    /// Puštění = výstřel. Krátké cuknutí bez natažení se nepočítá, aby se
+    /// prak nevystřílel omylem při doteku.
+    private func releaseAim(_ touches: Set<UITouch>) {
+        guard let current = aim,
+              touches.contains(where: { ObjectIdentifier($0) == current.touch })
+        else { return }
+
+        defer { aim = nil }
+        guard current.pull > 4, isAuthoritative else { return }
+
+        if simulation.sling(&state, player: current.player,
+                            direction: current.direction, pull: current.pull) {
+            railTap.impactOccurred()
+            SoundKit.shared.railLaunch(
+                speed01: Float(current.pull / ArenaRules.slingMaxPull))
+            spark(at: state.ball.position, color: Palette.rail,
+                  strength: 1.0 + CGFloat(current.pull / ArenaRules.slingMaxPull))
+        }
+    }
+
+    private func cancelAim(_ touches: Set<UITouch>) {
+        if let current = aim,
+           touches.contains(where: { ObjectIdentifier($0) == current.touch }) {
+            aim = nil
+        }
+    }
+
+    /// Vykreslí míření: gumu praku od kuličky proti směru letu, tečkovaný
+    /// náhled dráhy **i s odrazy** (počítá jádro) a prstenec „máš nabito".
+    /// Barva se s natažením mění z chladné na horkou — síla je vidět, ne tušená.
+    private func renderAim() {
+        guard controlMode == .sling else { return }
+
+        let ballPoint = viewport.point(state.ball.position)
+
+        // Prstenec u kuličky: kdo má právě nabito.
+        let ready = state.slingUsed.indices.contains(where: {
+            simulation.canSling(state, player: $0)
+        })
+        if ready, aim == nil {
+            let r = viewport.length(ArenaRules.ballRadius) * 2.6
+            slingReadyRing.path = CGPath(ellipseIn: CGRect(x: -r, y: -r,
+                                                           width: 2 * r, height: 2 * r),
+                                         transform: nil)
+            slingReadyRing.position = ballPoint
+            slingReadyRing.isHidden = false
+        } else {
+            slingReadyRing.isHidden = true
+        }
+
+        guard let current = aim, current.pull > 1 else {
+            aimPathNode.isHidden = true
+            aimBandNode.isHidden = true
+            return
+        }
+
+        let power = CGFloat(current.pull / ArenaRules.slingMaxPull)
+        let hot = SKColor(red: 1.0, green: 0.85 - 0.45 * power, blue: 0.55 - 0.45 * power,
+                          alpha: 1)
+
+        // Guma: od kuličky dozadu, tam kam prst táhne.
+        let band = CGMutablePath()
+        band.move(to: viewport.point(state.ball.position - current.direction * current.pull))
+        band.addLine(to: ballPoint)
+        aimBandNode.path = band
+        aimBandNode.strokeColor = hot
+        aimBandNode.isHidden = false
+
+        // Náhled dráhy včetně odrazů, tečkovaně — délka roste se silou.
+        let preview = simulation.predictPath(
+            from: state.ball.position,
+            direction: current.direction,
+            distance: ArenaRules.slingPreviewDistance * Double(0.35 + 0.65 * power))
+
+        guard preview.count >= 2 else {
+            aimPathNode.isHidden = true
+            return
+        }
+
+        let line = CGMutablePath()
+        line.move(to: viewport.point(preview[0]))
+        for point in preview.dropFirst() {
+            line.addLine(to: viewport.point(point))
+        }
+        aimPathNode.path = line.copy(dashingWithPhase: 0,
+                                     lengths: [viewport.length(2.2), viewport.length(2.6)])
+        aimPathNode.strokeColor = hot.withAlphaComponent(0.75)
+        aimPathNode.isHidden = false
     }
 
     /// Krátce zvýrazní ochranné pásmo branky, do kterého hráč zajel.

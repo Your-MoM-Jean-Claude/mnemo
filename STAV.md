@@ -73,6 +73,23 @@ hráč nemá za zády roh) — proto v projektu není. Větrník to splňuje dok
   přes minutu). Čára vydrží 7 s a vybledne.
 - `Physics/Simulation.swift` — krok fyziky, slow-mo u branky, góly.
 
+## Novinky 18. 7. noc — čtvrtá dávka
+
+- **GÓL SE KONEČNĚ DÁ DÁT.** Branka byla průchozí v ostrém zápase, ale
+  testovalo se v **God View**, kde `sandbox: true` dělalo z ústí branky
+  neviditelnou zeď — díra byla vidět, kulička se od ní odrážela. God View teď
+  hraje naostro (`sandbox: false`, 99 životů, ať běží pořád dokola).
+  Testy `testBallAimedAtGoalActuallyScores` a `testEveryGoalCanBeScored`
+  hlídají, že se do každé branky dá skórovat.
+- **Po gólu nový začátek:** velké „GÓL" čitelné z obou stran stolu a výkop
+  ze středu **náhodným směrem** (dřív pevně pryč od inkasujícího).
+- **Prak (režim Angry Birds):** přidrž → natáhni → pusť. Kulička letí proti
+  směru natažení, síla roste s délkou tahu (45–300 mm/s, strop na 45 mm tahu).
+  Náhled dráhy **včetně odrazů** počítá jádro (`Simulation.predictPath`),
+  kreslí se tečkovaně a barva se s natažením mění z teplé na horkou.
+  **Pravidlo:** jeden výstřel, dokud kulička neopustí hráčův displej
+  (`GameState.slingUsed` + `Simulation.zones` z `table.seats.screenRect`).
+
 ## Novinky 18. 7. noc — třetí dávka
 
 - **Branka je konečně díra.** Dvě chyby najednou: renderer kreslil **čáru přes

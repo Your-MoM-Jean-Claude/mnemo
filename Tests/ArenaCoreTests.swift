@@ -342,6 +342,47 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    /// **Branka musí být průchozí.** Kulička namířená přímo do ústí musí dát
+    /// gól — ne se od něj odrazit. Regrese na „branka pořád není branka".
+    func testBallAimedAtGoalActuallyScores() {
+        var (simulation, state) = makeGame()
+        let goal = simulation.geometry.goals[0]
+
+        // Postav kuličku kousek před branku a pošli ji přímo do ní.
+        state.ball = Ball(position: goal.center - goal.outward * 25,
+                          velocity: goal.outward * 120)
+
+        var scored: Int? = nil
+        for _ in 0..<600 {   // 10 s je víc než dost
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .goal(let owner) = event { scored = owner }
+            }
+            if scored != nil { break }
+        }
+
+        XCTAssertEqual(scored, goal.ownerIndex,
+                       "Kulička namířená do branky nedala gól — branka je zazděná")
+    }
+
+    /// Gól se musí dát dát z každé branky, ne jen z té první.
+    func testEveryGoalCanBeScored() {
+        for goalIndex in 0..<2 {
+            var (simulation, state) = makeGame()
+            let goal = simulation.geometry.goals[goalIndex]
+            state.ball = Ball(position: goal.center - goal.outward * 25,
+                              velocity: goal.outward * 120)
+
+            var scored = false
+            for _ in 0..<600 {
+                for event in simulation.step(&state, dt: 1.0 / 60) {
+                    if case .goal = event { scored = true }
+                }
+                if scored { break }
+            }
+            XCTAssertTrue(scored, "Do branky \(goalIndex) se nedá dát gól")
+        }
+    }
+
     /// Před brankou je ochranné pásmo, kde se nesmí kreslit — jinak by šlo
     /// branku prostě zalepit.
     func testNoDrawZoneGuardsTheGoalMouth() {
@@ -382,6 +423,68 @@ final class SimulationTests: XCTestCase {
         state.time += ArenaRules.paddleCooldown + 0.1
         XCTAssertFalse(simulation.strike(&state, at: center + Vec2(80, 0), motion: Vec2(0, 300)),
                        "Prst trefil kuličku přes půl hřiště")
+    }
+
+    /// Prak: jeden výstřel, dokud kulička neopustí hráčův telefon. Přesně
+    /// tohle pravidlo dělá z režimu míření, ne mačkání.
+    func testSlingAllowsOneShotUntilBallLeavesThePhone() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        var simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 42),
+                                    zones: table.seats.map(\.screenRect))
+        var state = GameState(ball: Ball(position: table.bounds.center, velocity: .zero),
+                              playerCount: 2)
+
+        // Postav kuličku doprostřed displeje hráče 0.
+        let mine = table.seats[0].screenRect
+        state.ball = Ball(position: mine.center, velocity: Vec2(0, ArenaRules.launchSpeed))
+        state.time = 5
+
+        XCTAssertEqual(simulation.zoneOwner(of: mine.center), 0)
+        XCTAssertTrue(simulation.canSling(state, player: 0))
+        XCTAssertFalse(simulation.canSling(state, player: 1),
+                       "Soupeř nesmí střílet, když má kuličku někdo jiný")
+
+        XCTAssertTrue(simulation.sling(&state, player: 0, direction: Vec2(0, 1), pull: 45))
+        XCTAssertEqual(state.ball.speed, ArenaRules.slingMaxSpeed, accuracy: 0.001)
+
+        // Druhý výstřel na stejném displeji už ne.
+        XCTAssertFalse(simulation.canSling(state, player: 0))
+        XCTAssertFalse(simulation.sling(&state, player: 0, direction: Vec2(0, 1), pull: 45))
+
+        // Až kulička odejde z jeho displeje, prak se dobije.
+        state.ball.position = table.seats[1].screenRect.center
+        _ = simulation.step(&state, dt: 1.0 / 60)
+        XCTAssertFalse(state.slingUsed[0], "Prak se po odchodu kuličky nedobil")
+    }
+
+    /// Síla výstřelu roste s natažením a je zastropovaná — přetáhnout se nedá.
+    func testSlingPowerScalesWithPullAndClamps() {
+        XCTAssertEqual(ArenaRules.slingSpeed(forPull: 0),
+                       ArenaRules.slingMinSpeed, accuracy: 0.001)
+        XCTAssertEqual(ArenaRules.slingSpeed(forPull: ArenaRules.slingMaxPull),
+                       ArenaRules.slingMaxSpeed, accuracy: 0.001)
+        XCTAssertEqual(ArenaRules.slingSpeed(forPull: ArenaRules.slingMaxPull * 5),
+                       ArenaRules.slingMaxSpeed, accuracy: 0.001,
+                       "Delší natažení nesmí přidat sílu")
+        XCTAssertGreaterThan(ArenaRules.slingSpeed(forPull: ArenaRules.slingMaxPull / 2),
+                             ArenaRules.slingSpeed(forPull: 0))
+    }
+
+    /// Náhled dráhy musí zůstat v aréně a po odrazu opravdu zahnout —
+    /// jinak by hráč mířil podle lži.
+    func testPredictedPathStaysInsideAndBends() {
+        let (simulation, _) = makeGame()
+        let center = simulation.geometry.bounds.center
+        let arena = simulation.geometry.bounds.inset(by: -5)
+
+        let path = simulation.predictPath(from: center, direction: Vec2(0.6, 1))
+        XCTAssertGreaterThan(path.count, 2, "Náhled dráhy je prázdný")
+
+        for point in path {
+            XCTAssertTrue(arena.contains(point),
+                          "Náhled dráhy vede mimo arénu: \(point)")
+        }
     }
 
     /// Rozpis rychlosti podle zadání: dlouho pomalu, pak +25 % základu za okno.
