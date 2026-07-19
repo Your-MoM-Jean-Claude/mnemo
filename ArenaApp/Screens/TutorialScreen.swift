@@ -37,7 +37,13 @@ struct TutorialScreen: View {
             body: "Po chvíli výměny přilétne zlatonka — trefit ji kuličkou znamená odměnu. "
                 + "V prakovém režimu kuličku přidrž, natáhni a pusť. Jedna rána, "
                 + "dokud ti kulička neodejde z displeje.",
-            demo: .snitch)
+            demo: .snitch),
+        TutorialPage(
+            title: "Hoď soupeři kaňku",
+            body: "Dvojklep na soupeřovu polovinu mu šplíchne přes displej inkoust. "
+                + "Chvíli přes ni nevidí — ale kuličky se to nedotkne. "
+                + "Platí se tvým inkoustem, takže je to volba: bránit, nebo škodit.",
+            demo: .blot)
     ]
 
     var body: some View {
@@ -79,7 +85,7 @@ struct TutorialScreen: View {
 }
 
 private struct TutorialPage {
-    enum Demo { case goal, bounce, rail, snitch }
+    enum Demo { case goal, bounce, rail, snitch, blot }
 
     let title: String
     let body: String
@@ -139,6 +145,7 @@ private struct TutorialDemo: View {
                 case .bounce: drawBounceDemo(&context, plate, t)
                 case .rail:   drawRailDemo(&context, plate, t)
                 case .snitch: drawSnitchDemo(&context, plate, t)
+                case .blot:   drawBlotDemo(&context, plate, t)
                 }
             }
         }
@@ -226,6 +233,45 @@ private struct TutorialDemo: View {
                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
 
         drawBall(&context, ball)
+    }
+
+    /// Kaňka: dvojklep na soupeřově půlce a přes ni se rozlije inkoust.
+    private func drawBlotDemo(_ context: inout GraphicsContext, _ r: CGRect, _ t: Double) {
+        // Dělicí čára mezi půlkami.
+        var divider = Path()
+        divider.move(to: CGPoint(x: r.minX + 14, y: r.midY))
+        divider.addLine(to: CGPoint(x: r.maxX - 14, y: r.midY))
+        context.stroke(divider, with: .color(.white.opacity(0.12)),
+                       style: StrokeStyle(lineWidth: 1, dash: [5, 6]))
+
+        let target = CGPoint(x: r.midX + 20, y: r.midY - 40)
+
+        // Prst dvakrát klepne, pak se rozlije kaňka.
+        if t < 0.35 {
+            let tap = (t * 3).truncatingRemainder(dividingBy: 1)
+            let radius = 10 + 8 * (1 - tap)
+            context.stroke(Path(ellipseIn: CGRect(x: target.x - radius, y: target.y - radius,
+                                                  width: radius * 2, height: radius * 2)),
+                           with: .color(.white.opacity(0.5 * (1 - tap))), lineWidth: 1.5)
+        } else {
+            let grow = min(1, (t - 0.35) / 0.25)
+            let fade = t > 0.8 ? 1 - (t - 0.8) / 0.2 : 1
+            let radius = 34 * grow
+            context.fill(Path(ellipseIn: CGRect(x: target.x - radius, y: target.y - radius,
+                                                width: radius * 2, height: radius * 2)),
+                         with: .color(.black.opacity(0.85 * fade)))
+            for k in 0..<5 {
+                let angle = Double(k) / 5 * 2 * .pi + 0.6
+                let d = radius * 1.05
+                let s = radius * 0.28
+                let p = CGPoint(x: target.x + cos(angle) * d, y: target.y + sin(angle) * d)
+                context.fill(Path(ellipseIn: CGRect(x: p.x - s, y: p.y - s,
+                                                    width: s * 2, height: s * 2)),
+                             with: .color(.black.opacity(0.85 * fade)))
+            }
+        }
+
+        drawBall(&context, CGPoint(x: r.midX - 30, y: r.midY - 18))
     }
 
     // MARK: - Stavební kameny

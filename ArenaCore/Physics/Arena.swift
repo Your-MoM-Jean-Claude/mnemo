@@ -126,7 +126,7 @@ public enum ArenaRules {
     ///
     /// `var`, ne `let`: ladicí panel v God View jím hýbe za běhu, aby se feel
     /// dal doladit bez nového buildu. Až se čísla usadí, dají se zase zamknout.
-    public static var ballRadius: Double = 2.1
+    public static var ballRadius: Double = 1.5
 
     /// Jak hluboko můžou zuby zdi zajet dovnitř hřiště (mm). Odtud pramení
     /// nepředvídatelnost odrazů. `var` kvůli ladicímu panelu (viz `ballRadius`).
@@ -243,7 +243,10 @@ public enum ArenaRules {
 
     /// Strop rychlosti (mm/s). Nad ním by hra přestala být hratelná
     /// a fyzika by začala prolétávat zdmi.
-    public static var maxSpeed: Double = 500
+    ///
+    /// **Tohle je strop pro všechno**, včetně odpalů a praku. Hřiště je velké
+    /// jako dlaň: co na monitoru vypadá svižně, je tady střela.
+    public static var maxSpeed: Double = 190
 
     /// Pauza výhozu (s): po gólu i na začátku zápasu kulička stojí na středu
     /// a prstenec odpočítává start. Hráči se nadechnou, přečtou skóre a můžou
@@ -273,13 +276,15 @@ public enum ArenaRules {
     public static var paddleReach: Double = 11
 
     /// Jak silně prst kuličku odpálí: násobek rychlosti pohybu prstu.
-    public static var paddlePower: Double = 0.55
+    /// Prst se po skle pohybuje řádově rychleji, než má kulička letět —
+    /// proto tak malý násobek.
+    public static var paddlePower: Double = 0.22
 
     /// Nejnižší rychlost, kterou odpal kuličce dá, i když prst sotva ťukne (mm/s).
-    public static var paddleMinSpeed: Double = 55
+    public static var paddleMinSpeed: Double = 32
 
     /// Strop odpalu (mm/s) — prudké švihnutí nesmí kuličku vystřelit mimo hru.
-    public static var paddleMaxSpeed: Double = 260
+    public static var paddleMaxSpeed: Double = 110
 
     /// Jak dlouho po odpalu nejde znovu odpálit (s). Bez prodlevy by se dala
     /// kulička „nést" prstem přes celé hřiště.
@@ -293,8 +298,8 @@ public enum ArenaRules {
 
     /// Nejslabší a nejsilnější výstřel z praku (mm/s). Rozsah je široký —
     /// dávkování síly je celá dovednost režimu.
-    public static var slingMinSpeed: Double = 45
-    public static var slingMaxSpeed: Double = 300
+    public static var slingMinSpeed: Double = 28
+    public static var slingMaxSpeed: Double = 130
 
     /// Jak daleko dopředu se kreslí náhled dráhy (mm). Konečná délka je
     /// důležitá: hráč má vidět pár odrazů, ne celou budoucnost.

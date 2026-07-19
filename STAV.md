@@ -5,8 +5,42 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-19 — hra má třetí rozměr: kulička se odlepí
-od desky a přeletí nakreslenou obranu. 53 testů zelených.**
+**Poslední aktualizace: 2026-07-19 (po prvním živém testu) — zpomaleno,
+kaňky, tekuté sklo místo neonu, opravená čísla v God View. 55 testů.**
+
+## Nálezy z živého testu 19. 7.
+
+- **Odpaly i prak byly příliš rychlé.** Prst se po skle pohybuje řádově
+  rychleji, než má kulička letět — proto je `paddlePower` jen 0,22.
+  `maxSpeed` je nově **190 mm/s a platí na všechno** (odpal, prak, svod).
+  Rozsahy: odpal 32–110, prak 28–130, svod max 120.
+- **Kulička zmenšena** na 1,5 mm.
+- **Čísla v pozadí neseděla na telefonech.** Sázela se na
+  `bounds.center + outward * (výška × 0,22)`, což je s displejem zarovnané jen
+  náhodou — v God View to bylo vidět. Teď je kotvou **střed sedadla**
+  (`seat.screenRect.center`) a písmo se škáluje podle displeje, takže to sedí
+  i pro větrník a kříž.
+
+## Vizuální směr: tekuté sklo, ne neon
+
+Neon svítí **sám ze sebe**, a proto vypadá lacině, jakmile ho je víc než pár
+čar. Sklo jen **odráží a láme světlo, které dopadá odjinud**. Prakticky:
+- materiál je **bílý s nízkou průhledností**, ne barevný a svítící,
+- hranu dělá **světlý lem nahoře a tmavý stín pod ním** (posun o půl milimetru
+  je celý trik — oko z něj přečte tloušťku),
+- barva je **akcent na dvou místech**: branka a kulička,
+- `blendMode = .add` jen tam, kde má něco opravdu zářit.
+
+## Kaňky — jak škodit soupeři
+
+**Dvojklep na soupeřovu polovinu** mu šplíchne přes displej inkoust
+(`ArenaCore/Physics/Blot.swift`). Zásadní pravidlo: **kaňka nesahá na fyziku.**
+Kulička jí proletí, jako by tam nebyla — jen se přes ni nevidí. Kdyby odrážela
+nebo brzdila, byla by z ní druhá čára a hra by se zvrhla v hádku, komu co kde
+překáží. Vlastní kaňky se házejícímu nekreslí.
+Cena 55 mm inkoustu + prodleva 2,5 s, život 4,5 s → je to volba mezi obranou
+a schválností, ne zadarmo. Dvojklep schválně: jedno klepnutí patří kreslení
+a praku.
 
 ## 3D — rozhodnutí, které se nesmí ztratit
 

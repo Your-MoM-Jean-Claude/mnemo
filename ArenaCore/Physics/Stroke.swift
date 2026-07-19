@@ -140,14 +140,14 @@ public enum StrokeRules {
     /// Jak rychle jízda po svodu zrychluje (mm/s za každou sekundu jízdy).
     /// Delší čára = delší jízda = větší výstupní rychlost. Hlavní útočný
     /// nástroj hry: dobře nakreslené dlouhé U kuličku pořádně rozžene.
-    public static let railRideAcceleration: Double = 45
+    public static let railRideAcceleration: Double = 26
 
     /// Násobek rychlosti při vystřelení z konce svodu.
-    public static let railExitBoost: Double = 1.25
+    public static let railExitBoost: Double = 1.2
 
     /// Strop rychlosti ze svodu (mm/s). Schválně hluboko pod fyzikálním
     /// `maxSpeed` — svod má být útok, který jde uhrát, ne neviditelná střela.
-    public static let railMaxSpeed: Double = 220
+    public static let railMaxSpeed: Double = 120
 
     /// Násobek ceny inkoustu za svod. Odraz stojí svou délku, svod násobek —
     /// silnější nástroj, vyšší cena.

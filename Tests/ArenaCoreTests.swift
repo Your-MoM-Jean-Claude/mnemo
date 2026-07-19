@@ -383,6 +383,49 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    /// Kaňka stojí inkoust, má prodlevu a **nesmí sáhnout na fyziku** —
+    /// je to clona přes výhled, ne další čára.
+    func testBlotCostsInkRespectsCooldownAndNeverTouchesPhysics() {
+        var (simulation, state) = makeGame()
+        let center = simulation.geometry.bounds.center
+        state.time = 10
+        state.ball = Ball(position: center - Vec2(40, 0), velocity: Vec2(60, 0))
+
+        let inkBefore = state.ink[0].amount
+        XCTAssertTrue(state.throwBlot(by: 0, at: center, id: 1, seed: 7))
+        XCTAssertEqual(state.ink[0].amount, inkBefore - BlotRules.inkCost, accuracy: 0.001,
+                       "Kaňka nestála inkoust")
+
+        // Hned další kaňka narazí na prodlevu.
+        XCTAssertFalse(state.throwBlot(by: 0, at: center, id: 2, seed: 8),
+                       "Prodleva mezi kaňkami neplatí")
+
+        // Kulička proletí kaňkou beze změny směru i rychlosti.
+        let speedBefore = state.ball.speed
+        let directionBefore = state.ball.velocity.normalized
+        for _ in 0..<60 {
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertEqual(state.ball.speed, speedBefore, accuracy: 0.5,
+                       "Kaňka kuličku zbrzdila — nesmí zasahovat do fyziky")
+        XCTAssertGreaterThan(state.ball.velocity.normalized.dot(directionBefore), 0.99,
+                             "Kaňka kuličku odklonila — nesmí zasahovat do fyziky")
+    }
+
+    /// Kaňky samy vyprší a po gólu zmizí všechny.
+    func testBlotsFadeAwayOnTheirOwn() {
+        var (simulation, state) = makeGame()
+        state.time = 5
+        XCTAssertTrue(state.throwBlot(by: 0, at: simulation.geometry.bounds.center,
+                                      id: 1, seed: 3))
+        XCTAssertEqual(state.blots.count, 1)
+
+        for _ in 0..<Int(60 * (BlotRules.lifetime + 1)) {
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertTrue(state.blots.isEmpty, "Kaňka nezmizela ani po vypršení")
+    }
+
     // MARK: - Třetí rozměr (výška)
 
     /// Co vyletí, musí spadnout — a dosednout, ne drncat donekonečna.

@@ -119,6 +119,12 @@ public struct GameState: Equatable, Sendable {
     /// Zlatonka a odměna, kterou právě někdo drží.
     public var snitch = Snitch()
 
+    /// Kaňky rozplácnuté po hřišti. Nezasahují do fyziky, jen zakrývají výhled.
+    public var blots: [Blot] = []
+
+    /// Kdy naposledy který hráč hodil kaňku (herní čas) — kvůli prodlevě.
+    public var lastBlotThrow: [Double] = []
+
     /// Co odměna dělá s brankou každého hráče. Maže se s každým gólem.
     public var goalEffects: [GoalEffect]
 
@@ -141,7 +147,26 @@ public struct GameState: Equatable, Sendable {
         self.lives = Array(repeating: livesEach, count: playerCount)
         self.slingUsed = Array(repeating: false, count: playerCount)
         self.goalEffects = Array(repeating: GoalEffect(), count: playerCount)
+        self.lastBlotThrow = Array(repeating: -100, count: playerCount)
         self.rallySpeed = ArenaRules.launchSpeed
+    }
+
+    /// Hodí kaňku na dané místo. Vrátí `false`, když hráč nemá inkoust
+    /// nebo mu ještě neuběhla prodleva.
+    ///
+    /// Kaňka **nesmí zasahovat do fyziky** — je to jen clona přes výhled
+    /// (viz `Blot`). Proto se tu nic nepočítá, jen se zapíše do stavu.
+    public mutating func throwBlot(by player: Int, at point: Vec2,
+                                   id: UInt64, seed: UInt64) -> Bool {
+        guard ink.indices.contains(player),
+              lastBlotThrow.indices.contains(player),
+              time >= lastBlotThrow[player] + BlotRules.cooldown,
+              ink[player].spend(BlotRules.inkCost) else { return false }
+
+        blots.append(Blot(id: id, thrownBy: player, position: point,
+                          radius: BlotRules.radius, bornAt: time, seed: seed))
+        lastBlotThrow[player] = time
+        return true
     }
 
     /// Zaznamená gól: střelci povyroste série, inkasujícímu spadne na nulu.
@@ -306,6 +331,7 @@ public struct Simulation {
             state.ink[index].refill(dt: scaled)
         }
         state.strokes.removeAll { !$0.isAlive(at: state.time) }
+        state.blots.removeAll { !$0.isAlive(at: state.time) }
         rechargeSlings(&state)
         updateSnitch(&state, events: &events)
 
