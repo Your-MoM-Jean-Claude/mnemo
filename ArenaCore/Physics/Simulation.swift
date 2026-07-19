@@ -5,13 +5,33 @@ public struct Ball: Equatable, Codable, Sendable {
     public var velocity: Vec2
     public var radius: Double
 
-    public init(position: Vec2, velocity: Vec2, radius: Double = ArenaRules.ballRadius) {
+    /// Výška nad deskou (mm). **Tohle je třetí rozměr hry.**
+    ///
+    /// Aréna zůstává ortografická (kamera kolmo shora), protože jen tak
+    /// navazují švy mezi telefony — perspektiva by je rozešla, každý hráč
+    /// se totiž na stůl dívá odjinud. Výška proto není o kameře, ale
+    /// o hratelnosti: kulička ve vzduchu **přeletí nakreslené čáry**.
+    public var z: Double = 0
+
+    /// Svislá rychlost (mm/s). Kladná = stoupá.
+    public var vz: Double = 0
+
+    public init(position: Vec2, velocity: Vec2,
+                radius: Double = ArenaRules.ballRadius,
+                z: Double = 0, vz: Double = 0) {
         self.position = position
         self.velocity = velocity
         self.radius = radius
+        self.z = z
+        self.vz = vz
     }
 
+    /// Vodorovná rychlost. Fyzika letu ji nemění — výška si žije vlastním
+    /// životem, takže se dráha po desce nezmění tím, že kulička vyskočí.
     public var speed: Double { velocity.length }
+
+    /// Je kulička dost vysoko, aby přeletěla hráčovy čáry?
+    public var isAirborne: Bool { z > ArenaRules.strokeHeight }
 }
 
 /// Co se během kroku simulace stalo. Renderer z toho dělá zvuk, otřes a jiskry;
@@ -21,6 +41,8 @@ public enum GameEvent: Equatable, Sendable {
     case bouncedOffStroke(at: Vec2, strokeID: UInt64)
     /// Kulička se chytla svodu a začala se po něm vézt.
     case railed(at: Vec2, strokeID: UInt64)
+    /// Kulička dosedla na desku po letu vzduchem.
+    case landed(at: Vec2, impact: Double)
     /// Kulička dojela na konec svodu a vystřelila po tečně.
     case railLaunched(at: Vec2, speed: Double)
     /// Zlatonka se objevila v aréně.
@@ -295,6 +317,8 @@ public struct Simulation {
             return events
         }
 
+        advanceHeight(&state, dt: scaled, events: &events)
+
         // Kulička s osobností: když se jí dlouho nikdo nevěnuje, začne se
         // lehce vlnit. Deterministicky z herního času — hostovi i klientům
         // vyjde stejně, síť se nerozejde. Rotace nemění rychlost, jen směr.
@@ -359,6 +383,13 @@ public struct Simulation {
             state.ball.position = end.point
             state.ball.velocity = heading * min(StrokeRules.railMaxSpeed,
                                                 ride.speed * StrokeRules.railExitBoost)
+
+            // **Svod je rampa.** Konec zahnuté čáry kuličku vynese do vzduchu,
+            // takže přeletí čáry, které jí stojí v cestě. Čím rychlejší jízda,
+            // tím vyšší oblouk — dlouhý svod je tedy útok i výškou.
+            let charge = min(1, ride.speed / StrokeRules.railMaxSpeed)
+            state.ball.vz = ArenaRules.railLaunchLift * (0.45 + 0.55 * charge)
+
             state.riding = nil
             state.lastStrokeTouch = state.time
             state.strokes.removeAll { $0.id == stroke.id }
@@ -427,6 +458,31 @@ public struct Simulation {
         state.riding = nil                   // odpal kuličku strhne i ze svodu
         state.lastTouchedBy = player ?? zoneOwner(of: finger)
         return true
+    }
+
+    // MARK: - Výška
+
+    /// Posune kuličku ve svislé ose. Výška je **nezávislá na dráze po desce** —
+    /// výskok nezmění, kam kulička letí, jen jestli po cestě něco přeletí.
+    /// Díky tomu zůstala celá dosavadní fyzika beze změny.
+    private func advanceHeight(_ state: inout GameState, dt: Double,
+                               events: inout [GameEvent]) {
+        guard state.ball.z > 0 || state.ball.vz != 0 else { return }
+
+        state.ball.vz -= ArenaRules.gravity * dt
+        state.ball.z += state.ball.vz * dt
+
+        guard state.ball.z <= 0 else { return }
+
+        // Dopad na desku.
+        let impact = abs(state.ball.vz)
+        state.ball.z = 0
+        if impact > ArenaRules.landingCutoff {
+            state.ball.vz = impact * ArenaRules.landingRestitution
+        } else {
+            state.ball.vz = 0
+        }
+        events.append(.landed(at: state.ball.position, impact: impact))
     }
 
     // MARK: - Zlatonka
@@ -592,6 +648,11 @@ public struct Simulation {
         // …a pak hráčovy čáry. Odrazová čára je **jednorázová**: dotyk, odraz,
         // pryč. Svod kuličku **chytne do jízdy** — spotřebuje se až vystřelením
         // z konce (advanceRide).
+        //
+        // Čáry jsou nízké: kulička letící vzduchem je **přeletí**. Tohle je
+        // celá nová taktika — vysokou ranou se obejde nakreslená obrana.
+        guard !state.ball.isAirborne else { return }
+
         var consumed: Set<UInt64> = []
         for stroke in state.strokes {
             if consumed.contains(stroke.id) { continue }

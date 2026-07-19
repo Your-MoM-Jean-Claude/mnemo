@@ -27,9 +27,10 @@ struct TutorialScreen: View {
                 + "Čára po jednom doteku zmizí — je to rozhodnutí, ne hradba.",
             demo: .bounce),
         TutorialPage(
-            title: "Oblouk kuličku sveze",
-            body: "Zahnutý tah se stane svodem: kulička se ho chytí, jede po něm, "
-                + "zrychluje a z konce vystřelí. Delší oblouk = tvrdší rána. Stojí víc inkoustu.",
+            title: "Oblouk je rampa",
+            body: "Zahnutý tah se stane svodem: kulička se ho chytí, jede po něm, zrychluje "
+                + "a z konce vyletí do vzduchu. Ve vzduchu přeletí nakreslené čáry — "
+                + "podle stínu poznáš, jak je vysoko. Tak se obchází obrana.",
             demo: .rail),
         TutorialPage(
             title: "Zlatonka a prak",
@@ -184,10 +185,20 @@ private struct TutorialDemo: View {
                        with: .color(Color(red: 1, green: 0.68, blue: 0.34)),
                        style: StrokeStyle(lineWidth: 3, lineCap: .round))
 
-        // Kulička jede po oblouku a na konci vyletí.
-        let p = pointOnQuad(start: start, control: CGPoint(x: r.midX, y: r.midY + 70),
-                            end: end, t: min(1, t * 1.3))
-        drawBall(&context, p)
+        // Kulička jede po oblouku; za koncem už letí vzduchem a stín se od ní
+        // odlepí — přesně to hráč uvidí ve hře.
+        if t <= 0.77 {
+            let p = pointOnQuad(start: start, control: CGPoint(x: r.midX, y: r.midY + 70),
+                                end: end, t: t / 0.77)
+            drawShadow(&context, at: p, height: 0)
+            drawBall(&context, p)
+        } else {
+            let flight = (t - 0.77) / 0.23              // 0…1 po vystřelení
+            let height = sin(flight * .pi)              // oblouk letu
+            let p = CGPoint(x: end.x + 70 * flight, y: end.y - 34 * height)
+            drawShadow(&context, at: CGPoint(x: p.x, y: end.y), height: height)
+            drawBall(&context, p, scale: 1 + 0.4 * height)
+        }
     }
 
     private func drawSnitchDemo(_ context: inout GraphicsContext, _ r: CGRect, _ t: Double) {
@@ -219,11 +230,23 @@ private struct TutorialDemo: View {
 
     // MARK: - Stavební kameny
 
-    private func drawBall(_ context: inout GraphicsContext, _ point: CGPoint) {
-        let core = CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)
+    private func drawBall(_ context: inout GraphicsContext, _ point: CGPoint,
+                          scale: Double = 1) {
+        let r = 5 * scale
+        let core = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
         context.fill(Path(ellipseIn: core.insetBy(dx: -7, dy: -7)),
                      with: .color(Color(red: 1, green: 0.72, blue: 0.36).opacity(0.22)))
         context.fill(Path(ellipseIn: core), with: .color(.white))
+    }
+
+    /// Stín na desce — v pohledu shora je to jediné, co prozradí výšku.
+    private func drawShadow(_ context: inout GraphicsContext, at point: CGPoint,
+                            height: Double) {
+        let r = 5 * (1 + 0.9 * height)
+        let rect = CGRect(x: point.x - r + 6 * height, y: point.y - r + 6 * height,
+                          width: r * 2, height: r * 2)
+        context.fill(Path(ellipseIn: rect),
+                     with: .color(.black.opacity(0.45 - 0.25 * height)))
     }
 
     private func drawTotem(_ context: inout GraphicsContext, at center: CGPoint, width: Double) {

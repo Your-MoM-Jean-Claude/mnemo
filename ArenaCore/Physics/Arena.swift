@@ -162,6 +162,28 @@ public enum ArenaRules {
     /// `var` kvůli ladicímu panelu.
     public static var launchSpeed: Double = 28
 
+    // MARK: - Třetí rozměr (výška)
+
+    /// Tíže (mm/s²). Schválně slabá — hřiště je velké jako dlaň, takže
+    /// pozemská tíže by kuličku srazila zpátky dřív, než by si toho kdo všiml.
+    /// Při výskoku 90 mm/s to dává let ~1,5 s a vrchol ~34 mm.
+    public static var gravity: Double = 120
+
+    /// Jak vysoké jsou hráčovy čáry (mm). Kulička nad touhle výškou je
+    /// **přeletí** — odtud pramení celá nová taktika: vysoký útok obchází
+    /// nakreslenou obranu, ale je pomalejší a je ho vidět podle stínu.
+    public static var strokeHeight: Double = 9
+
+    /// Kolik svislé rychlosti kuličce dá svod, když z něj vystřelí (mm/s).
+    /// Zahnutá čára se tím mění v **rampu** — dosavadní mechanika dostala
+    /// nový smysl místo nové ovládací věci navíc.
+    public static var railLaunchLift: Double = 95
+
+    /// Odrazivost dopadu na desku. Pod `landingCutoff` se kulička přestane
+    /// odrážet a dosedne, jinak by donekonečna drncala.
+    public static var landingRestitution: Double = 0.45
+    public static var landingCutoff: Double = 22
+
     /// Kolikrát širší je otvor ve zdi než normální branka. Určuje strop toho,
     /// jak moc smí odměna branku rozšířit a jak daleko s ní pojíždět.
     public static let goalHoleScale: Double = 2.0

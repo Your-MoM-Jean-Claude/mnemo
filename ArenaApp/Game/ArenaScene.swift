@@ -51,6 +51,12 @@ public final class ArenaScene: SKScene {
     /// Zlatonka: malý poletující bod, který dává odměnu.
     private let snitchNode = SKNode()
 
+    /// Stín kuličky na desce. **V pohledu kolmo shora je stín jediná věc,
+    /// která prozradí výšku** — bez něj by letící kulička vypadala jen jako
+    /// větší kulička. Odsazení stínu i jeho rozostření rostou s výškou,
+    /// přesně jak by to udělalo šikmé světlo nad stolem.
+    private let ballShadow = SKShapeNode()
+
     /// Prstenec odpočtu výhozu — stahuje se ke kuličce, než vyletí.
     private let serveRing = SKShapeNode()
 
@@ -97,6 +103,10 @@ public final class ArenaScene: SKScene {
 
     /// Do kdy (systémový čas) se nekroká simulace — oslava gólu.
     private var freezeUntil: TimeInterval = 0
+
+    /// Tepání kuličky při výhozu. Vlastní ho `renderServe`, používá
+    /// `renderHeight` — jinak by si oba kroky přepisovaly měřítko.
+    private var servePulse: CGFloat = 1
 
     // MARK: - Kreslení prstem
 
@@ -768,6 +778,15 @@ public final class ArenaScene: SKScene {
     private func buildBall() {
         let radius = viewport.length(ArenaRules.ballRadius)
 
+        // Stín leží pod vším ostatním, ale nad podlahou.
+        ballShadow.path = CGPath(ellipseIn: CGRect(x: -radius, y: -radius,
+                                                   width: radius * 2, height: radius * 2),
+                                 transform: nil)
+        ballShadow.fillColor = SKColor.black.withAlphaComponent(0.55)
+        ballShadow.strokeColor = .clear
+        ballShadow.zPosition = 4
+        worldNode.addChild(ballShadow)
+
         // Měkká zlatá záře kolem — dává kuličce „světlo", které vrhá do okolí.
         let halo = SKShapeNode(circleOfRadius: radius * 1.9)
         halo.fillColor = Palette.ballGlow.withAlphaComponent(0.16)
@@ -933,6 +952,13 @@ public final class ArenaScene: SKScene {
                 railTap.impactOccurred()
                 SoundKit.shared.railLaunch(speed01: Float(min(1, speed / StrokeRules.railMaxSpeed)))
                 spark(at: point, color: Palette.rail, strength: 1.4)
+            case .landed(let point, let impact):
+                // Dopad na desku: prstenec prachu tím větší, čím tvrdší dopad.
+                let strength = CGFloat(min(1.3, impact / ArenaRules.railLaunchLift))
+                guard strength > 0.25 else { break }
+                strokeTap.impactOccurred()
+                SoundKit.shared.wallTick(strength: Float(strength))
+                spark(at: point, color: Palette.wall, strength: strength)
             }
         }
     }
@@ -968,6 +994,7 @@ public final class ArenaScene: SKScene {
         SoundKit.shared.setIntensity(max(Float(alarm), speedNorm))
 
         renderServe()
+        renderHeight()      // až po výhozu: měřítko kuličky vlastní tenhle krok
         renderTrail()
         renderStrokes()
         renderInk()
@@ -976,6 +1003,33 @@ public final class ArenaScene: SKScene {
         renderGoals()
         renderSnitch()
         renderStreak()
+    }
+
+    /// Výška kuličky v pohledu shora: kulička se zvětší (je blíž oku) a její
+    /// stín se od ní odsune, zvětší a rozostří. Tyhle dvě věci dohromady jsou
+    /// jediné, co divákovi kolmo shora prozradí, že je kulička ve vzduchu —
+    /// a fungují stejně dobře na jednom telefonu jako na čtyřech.
+    private func renderHeight() {
+        let radius = viewport.length(ArenaRules.ballRadius)
+        // Normalizovaná výška: 0 na desce, 1 ve vrcholu typického oblouku.
+        let peak = ArenaRules.railLaunchLift * ArenaRules.railLaunchLift
+            / (2 * ArenaRules.gravity)
+        let height = CGFloat(max(0, min(1, state.ball.z / max(1, peak))))
+
+        // Kulička nahoře je blíž oku → větší. Tepání výhozu se přinásobí.
+        let lift = (1 + 0.42 * height) * servePulse
+        ballNode.xScale = lift
+        ballNode.yScale = lift
+
+        // Stín zůstává na desce, uhýbá od kuličky a bledne.
+        ballShadow.position = CGPoint(
+            x: ballNode.position.x + radius * 1.5 * height,
+            y: ballNode.position.y - radius * 1.5 * height)
+        let spread = 1 + 0.9 * height
+        ballShadow.xScale = spread
+        ballShadow.yScale = spread
+        ballShadow.alpha = 0.55 - 0.3 * height
+        ballShadow.isHidden = ballNode.isHidden
     }
 
     /// Zlatonka poletuje po dráze, kterou počítá jádro — renderer ji jen
@@ -1035,7 +1089,7 @@ public final class ArenaScene: SKScene {
         let remaining = state.serveUntil - state.time
         guard remaining > 0 else {
             serveRing.isHidden = true
-            ballNode.setScale(1)
+            servePulse = 1
             return
         }
 
@@ -1046,7 +1100,9 @@ public final class ArenaScene: SKScene {
         serveRing.position = ballNode.position
         serveRing.alpha = 0.12 + 0.5 * (1 - CGFloat(f))
         serveRing.isHidden = false
-        ballNode.setScale(1 + 0.10 * sin((1 - f) * .pi * 4))
+        // Měřítko kuličky nastavuje `renderHeight` — tady se jen řekne, jak
+        // moc má při výhozu tepat, ať se ty dvě věci nepřetahují.
+        servePulse = 1 + 0.10 * sin((1 - f) * .pi * 4)
     }
 
     /// Překreslí ukazatele inkoustu — jen když se hodnota reálně pohnula.

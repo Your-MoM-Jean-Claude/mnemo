@@ -383,6 +383,105 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    // MARK: - Třetí rozměr (výška)
+
+    /// Co vyletí, musí spadnout — a dosednout, ne drncat donekonečna.
+    func testLoftedBallAlwaysSettlesBackOnThePlate() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(ArenaRules.launchSpeed, 0),
+                          z: 0, vz: ArenaRules.railLaunchLift)
+
+        var reachedHeight = 0.0
+        for _ in 0..<1200 {   // 20 s
+            _ = simulation.step(&state, dt: 1.0 / 60)
+            reachedHeight = max(reachedHeight, state.ball.z)
+        }
+
+        XCTAssertGreaterThan(reachedHeight, ArenaRules.strokeHeight,
+                             "Výskok nedosáhl ani nad čáry")
+        XCTAssertEqual(state.ball.z, 0, accuracy: 0.001, "Kulička zůstala viset ve vzduchu")
+        XCTAssertEqual(state.ball.vz, 0, accuracy: 0.001, "Kulička po dosednutí pořád drncá")
+    }
+
+    /// **Jádro nové taktiky:** kulička ve vzduchu přeletí nakreslenou čáru,
+    /// zatímco po desce se od té samé čáry odrazí.
+    func testLoftedBallFliesOverStrokesButGroundedOneBounces() {
+        // Nejdřív po zemi — musí se odrazit.
+        var (groundSim, ground) = makeGame()
+        let center = groundSim.geometry.bounds.center
+        ground.ball = Ball(position: center, velocity: Vec2(120, 0))
+        ground.strokes = [Stroke(id: 1, ownerIndex: 0, kind: .bounce,
+                                 points: [center + Vec2(10, -25), center + Vec2(10, 25)],
+                                 bornAt: 0, lifetime: 30)]
+
+        var bouncedOnGround = false
+        for _ in 0..<60 {
+            for event in groundSim.step(&ground, dt: 1.0 / 60) {
+                if case .bouncedOffStroke = event { bouncedOnGround = true }
+            }
+        }
+        XCTAssertTrue(bouncedOnGround, "Kulička po zemi se od čáry neodrazila")
+
+        // Teď totéž ve vzduchu — musí ji přeletět.
+        var (airSim, air) = makeGame()
+        air.ball = Ball(position: center, velocity: Vec2(120, 0),
+                        z: ArenaRules.strokeHeight + 12, vz: 20)
+        air.strokes = [Stroke(id: 1, ownerIndex: 0, kind: .bounce,
+                              points: [center + Vec2(10, -25), center + Vec2(10, 25)],
+                              bornAt: 0, lifetime: 30)]
+
+        var bouncedInAir = false
+        for _ in 0..<20 {   // krátce, ať kulička ještě nestihla dosednout
+            for event in airSim.step(&air, dt: 1.0 / 60) {
+                if case .bouncedOffStroke = event { bouncedInAir = true }
+            }
+        }
+        XCTAssertFalse(bouncedInAir, "Kulička ve vzduchu se odrazila od čáry, měla ji přeletět")
+        XCTAssertEqual(air.strokes.count, 1, "Přeletěná čára se neměla spotřebovat")
+    }
+
+    /// Svod je rampa: na konci jízdy kulička vyletí do vzduchu.
+    func testRailLaunchLoftsTheBall() {
+        var (simulation, state) = makeGame()
+        let center = simulation.geometry.bounds.center
+        state.ball = Ball(position: center, velocity: Vec2(ArenaRules.launchSpeed, 0))
+        state.strokes = [Stroke(id: 1, ownerIndex: 0, kind: .rail,
+                                points: [center + Vec2(6, -25), center + Vec2(6, 25)],
+                                bornAt: 0, lifetime: 20)]
+
+        var liftedAfterLaunch = false
+        var launched = false
+        for _ in 0..<300 {
+            for event in simulation.step(&state, dt: 1.0 / 60) {
+                if case .railLaunched = event { launched = true }
+            }
+            if launched, state.ball.z > ArenaRules.strokeHeight { liftedAfterLaunch = true }
+            if liftedAfterLaunch { break }
+        }
+
+        XCTAssertTrue(launched, "Jízda po svodu neskončila vystřelením")
+        XCTAssertTrue(liftedAfterLaunch, "Svod kuličku nevynesl nad čáry — rampa nefunguje")
+    }
+
+    /// Obvodové zdi jsou vysoké: ani letící kulička nesmí z arény utéct.
+    func testAirborneBallStillCannotEscapeArena() {
+        var (simulation, state) = makeGame()
+        let arena = simulation.geometry.bounds.inset(by: -30)
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(180, 140),
+                          z: 25, vz: ArenaRules.railLaunchLift)
+
+        for _ in 0..<3000 {
+            let events = simulation.step(&state, dt: 1.0 / 60)
+            if events.contains(where: { if case .goal = $0 { return true }; return false }) {
+                return   // gól je legitimní odchod
+            }
+            XCTAssertTrue(arena.contains(state.ball.position),
+                          "Letící kulička utekla z arény na \(state.ball.position)")
+        }
+    }
+
     /// Zástěny: otvor ve zdi je na největší možnou branku, takže když jsou
     /// vrata užší, musí zbytek otvoru držet. Jinak by kulička utekla vedle
     /// branky, aniž by padl gól.

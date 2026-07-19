@@ -5,10 +5,38 @@
 Kulička putuje přes několik iPhonů položených na stole. Každý hráč brání svou
 branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 
-**Poslední aktualizace: 2026-07-18 (pozdě v noci) — zlatonka s odměnami,
-totemové branky, oslava gólu, série, kombinovaný režim, tutoriál. 49 testů.**
+**Poslední aktualizace: 2026-07-19 — hra má třetí rozměr: kulička se odlepí
+od desky a přeletí nakreslenou obranu. 53 testů zelených.**
 
-## Novinky — pátá dávka
+## 3D — rozhodnutí, které se nesmí ztratit
+
+**Perspektivní 3D tuhle hru rozbije.** Spojitost švů mezi telefony stojí na
+**ortografické projekci shora**. Perspektivní projekce závisí na poloze oka
+diváka — a každý hráč sedí u stolu jinde. Ve chvíli, kdy nasadíš perspektivní
+kameru, přestane kulička na sousedním displeji navazovat a iluze jednoho stolu
+je pryč. Není to otázka nastavení kamery, je to matematika projekce.
+
+**Správná odpověď je ortografické 3D s výškou** (kamera pořád kolmo shora):
+- Švy zůstanou přesné, protože projekce nezávisí na divákovi.
+- Přibude skutečná herní vrstva: **kulička může letět vzduchem**.
+- Výšku v pohledu shora prozradí **stín** (odsazení + rozostření) a velikost
+  kuličky. Nic jiného to neumí sdělit.
+
+### Co už je hotové (v jádře, otestované)
+- `Ball.z` / `Ball.vz`, tíže 120 mm/s² (slabá — hřiště je velké jako dlaň).
+- **Hráčovy čáry jsou nízké** (`strokeHeight` 9 mm): kulička nad nimi je
+  přeletí. Obvodové zdi jsou vysoké, takže ani letící kulička neuteče.
+- **Svod se stal rampou**: konec zahnuté čáry kuličku vynese do vzduchu,
+  tím výš, čím rychlejší byla jízda. Existující mechanika dostala nový smysl
+  místo dalšího ovládacího prvku.
+- Dopad na desku se odrazí (restituce 0,45) a pod prahem dosedne.
+
+### Další krok, až na to bude nálada
+Renderer přes **SceneKit s ortografickou kamerou** (`SCNView.overlaySKScene`
+pro UI, aby se nemuselo přepisovat všechno naráz): skutečná světla, měkké
+stíny, totemy jako 3D geometrie. Jádro se nezmění — už teď počítá výšku.
+
+## Novinky — pátá dávka (18. 7. v noci)
 
 - **Zlatonka** (`ArenaCore/Physics/Snitch.swift`): po 12 s výměny přilétne
   poletující bod. Kdo ji trefí kuličkou, dostane odměnu **do nejbližšího gólu**.
