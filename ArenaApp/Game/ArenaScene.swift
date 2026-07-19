@@ -74,9 +74,10 @@ public final class ArenaScene: SKScene {
     private var blotNodes: [UInt64: SKNode] = [:]
     private var nextBlotID: UInt64 = 1
 
-    /// Kdy naposledy který prst klepl — z toho se pozná dvojklep (= kaňka).
-    private var lastTapTime: TimeInterval = 0
-    private var lastTapPoint: Vec2 = .zero
+    /// Pás s kartami před každým hráčem: uzly karet a jejich zásahové plochy.
+    private var cardNodes: [Int: [SabotageCard: SKNode]] = [:]
+    private var cardHitAreas: [(player: Int, card: SabotageCard, rect: Rect)] = []
+
 
     /// Prak: náhled dráhy (tečkovaná), gumy praku a prstenec nabité kuličky.
     private let aimPathNode = SKShapeNode()
@@ -338,6 +339,7 @@ public final class ArenaScene: SKScene {
         buildSnitch()
         buildDangerVignette()
 
+        buildCardBands()
         buildVignette()
         addChild(vignetteNode)
 
@@ -993,6 +995,15 @@ public final class ArenaScene: SKScene {
                 railTap.impactOccurred()
                 SoundKit.shared.railLaunch(speed01: Float(min(1, speed / StrokeRules.railMaxSpeed)))
                 spark(at: point, color: Palette.rail, strength: 1.4)
+            case .cardPlayed(_, let card, let target):
+                goalTap.impactOccurred()
+                SoundKit.shared.railLaunch(speed01: 0.8)
+                // Kaňka se jen nabila do ruky — ohlásí se až dopadem.
+                if target != nil {
+                    announce(card.title, color: Palette.goal, size: 0.075, hold: 0.9)
+                }
+            case .sabotageEnded:
+                break
             case .landed(let point, let impact):
                 // Dopad na desku: prstenec prachu tím větší, čím tvrdší dopad.
                 let strength = CGFloat(min(1.3, impact / ArenaRules.railLaunchLift))
@@ -1045,6 +1056,7 @@ public final class ArenaScene: SKScene {
         renderSnitch()
         renderStreak()
         renderBlots()
+        renderCards()
     }
 
     /// Výška kuličky v pohledu shora: kulička se zvětší (je blíž oku) a její
@@ -1072,6 +1084,154 @@ public final class ArenaScene: SKScene {
         ballShadow.yScale = spread
         ballShadow.alpha = 0.55 - 0.3 * height
         ballShadow.isHidden = ballNode.isHidden
+    }
+
+    // MARK: - Pás se škodicími kartami
+
+    /// Postaví před každého hráče pruh s kartami. Leží na **jeho** displeji
+    /// (na soupeřův nikdo nedosáhne) a hrací plocha je o něj menší.
+    private func buildCardBands() {
+        for seat in table.seats {
+            let band = table.cardBand(for: seat)
+            let rotation = labelRotation(for: seat.seatDirection)
+
+            // Podklad pásu — matné sklo, ať je jasné, že se tam nehraje.
+            let rect = worldRect(band)
+            let plate = SKShapeNode(rect: rect, cornerRadius: viewport.length(2))
+            plate.fillColor = SKColor(white: 1, alpha: 0.035)
+            plate.strokeColor = SKColor(white: 1, alpha: 0.10)
+            plate.lineWidth = 1
+            plate.zPosition = 20
+            worldNode.addChild(plate)
+
+            var nodes: [SabotageCard: SKNode] = [:]
+            let cards = SabotageCard.allCases
+            let along = seat.seatDirection.perpendicular
+
+            for (index, card) in cards.enumerated() {
+                // Karty se rozloží podél pásu; střed pásu je střed nabídky.
+                let offset = (Double(index) - Double(cards.count - 1) / 2)
+                    * (bandSpan(band, along: along) / Double(cards.count))
+                let center = band.center + along * offset
+
+                let node = makeCardNode(card, rotation: rotation)
+                node.position = viewport.point(center)
+                node.zPosition = 21
+                worldNode.addChild(node)
+                nodes[card] = node
+
+                // Zásahová plocha pro dotek — počítá se ve světě, takže sedí
+                // i na otočeném telefonu.
+                let size = bandSpan(band, along: along) / Double(cards.count)
+                cardHitAreas.append((seat.index, card,
+                                     Rect(centeredAt: center,
+                                          size: Vec2(abs(along.x) > abs(along.y) ? size : ArenaRules.cardBandDepth,
+                                                     abs(along.x) > abs(along.y) ? ArenaRules.cardBandDepth : size))))
+            }
+            cardNodes[seat.index] = nodes
+        }
+    }
+
+    /// Délka pásu podél jeho delší osy.
+    private func bandSpan(_ band: Rect, along: Vec2) -> Double {
+        abs(along.x) > abs(along.y) ? band.width : band.height
+    }
+
+    private func worldRect(_ rect: Rect) -> CGRect {
+        let origin = viewport.point(rect.origin)
+        return CGRect(x: origin.x, y: origin.y,
+                      width: viewport.length(rect.width),
+                      height: viewport.length(rect.height))
+    }
+
+    /// Jedna karta: rámeček, název a proužek nabití.
+    private func makeCardNode(_ card: SabotageCard, rotation: CGFloat) -> SKNode {
+        let node = SKNode()
+        node.zRotation = rotation
+
+        let width = viewport.length(ArenaRules.cardBandDepth * 0.78)
+        let height = viewport.length(ArenaRules.cardBandDepth * 0.62)
+
+        let frame = SKShapeNode(rect: CGRect(x: -width / 2, y: -height / 2,
+                                             width: width, height: height),
+                                cornerRadius: height * 0.22)
+        frame.fillColor = SKColor(white: 1, alpha: 0.05)
+        frame.strokeColor = SKColor(white: 1, alpha: 0.18)
+        frame.lineWidth = 1
+        frame.name = "frame"
+        node.addChild(frame)
+
+        let title = SKLabelNode(text: card.title)
+        title.fontName = "AvenirNext-Bold"
+        title.fontSize = height * 0.34
+        title.fontColor = SKColor(white: 1, alpha: 0.75)
+        title.horizontalAlignmentMode = .center
+        title.verticalAlignmentMode = .center
+        title.position = CGPoint(x: 0, y: height * 0.12)
+        node.addChild(title)
+
+        // Proužek nabití pod názvem — plní se, jak roste přebytek inkoustu.
+        let barWidth = width * 0.72
+        let track = SKShapeNode(rect: CGRect(x: -barWidth / 2, y: -height * 0.3,
+                                             width: barWidth, height: height * 0.1),
+                                cornerRadius: height * 0.05)
+        track.fillColor = SKColor(white: 1, alpha: 0.08)
+        track.strokeColor = .clear
+        node.addChild(track)
+
+        let fill = SKShapeNode(rect: CGRect(x: -barWidth / 2, y: -height * 0.3,
+                                            width: barWidth, height: height * 0.1),
+                               cornerRadius: height * 0.05)
+        fill.fillColor = Palette.ink
+        fill.strokeColor = .clear
+        fill.name = "charge"
+        fill.xScale = 0
+        node.addChild(fill)
+
+        return node
+    }
+
+    /// Karty žijí: proužek ukazuje nabití, vybraná karta svítí, nedostupná
+    /// je zašlá. Hráč tak vidí, na co má, aniž by cokoli četl.
+    private func renderCards() {
+        for (player, cards) in cardNodes {
+            guard state.cardCharge.indices.contains(player) else { continue }
+            let charge = state.cardCharge[player]
+            let selected = state.selectedCard[player]
+
+            for (card, node) in cards {
+                let ready = charge >= card.cost
+                if let fill = node.childNode(withName: "charge") as? SKShapeNode {
+                    fill.xScale = CGFloat(min(1, charge / card.cost))
+                    fill.fillColor = ready ? Palette.snitch : Palette.ink
+                }
+                if let frame = node.childNode(withName: "frame") as? SKShapeNode {
+                    frame.strokeColor = selected == card
+                        ? Palette.goal
+                        : SKColor(white: 1, alpha: ready ? 0.35 : 0.15)
+                    frame.lineWidth = selected == card ? 2 : 1
+                    frame.fillColor = SKColor(white: 1, alpha: selected == card ? 0.12 : 0.05)
+                }
+                node.alpha = ready ? 1 : 0.55
+            }
+        }
+    }
+
+    /// Klepnutí do pásu vybere kartu. Vybrat jde jen jedna — nabitých může
+    /// být klidně všech pět, ale vystřelí ta zvolená.
+    private func trySelectCard(_ touch: UITouch) -> Bool {
+        let point = viewport.world(touch.location(in: self))
+        guard let hit = cardHitAreas.first(where: { $0.rect.contains(point) }) else {
+            return false
+        }
+        guard state.selectedCard.indices.contains(hit.player) else { return false }
+
+        // Druhé klepnutí na tutéž kartu ji odznačí.
+        state.selectedCard[hit.player] = state.selectedCard[hit.player] == hit.card
+            ? nil
+            : hit.card
+        strokeTap.impactOccurred()
+        return true
     }
 
     /// Kaňky: nepravidelné cákance, které soupeři zakryjí výhled a pak stečou.
@@ -1512,9 +1672,11 @@ public final class ArenaScene: SKScene {
     // MARK: - Kreslení prstem
 
     public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        // Dvojklep na soupeřově polovině = kaňka. Řeší se před vším ostatním,
-        // ať se nepere s kreslením ani s prakem.
-        if let touch = touches.first, tryThrowBlot(touch) { return }
+        // Pás s kartami je mimo hřiště, takže má přednost před vším ostatním.
+        if let touch = touches.first, trySelectCard(touch) { return }
+
+        // Nabitá kaňka: první klepnutí do hřiště ji vystřelí tam, kam mířím.
+        if let touch = touches.first, tryLaunchArmedBlot(touch) { return }
 
         switch controlMode {
         case .paddle:
@@ -1540,37 +1702,26 @@ public final class ArenaScene: SKScene {
         beginDrawing(touches)
     }
 
-    /// **Škodicí gesto:** dvojklep na soupeřově polovině mu hodí na displej
-    /// kaňku inkoustu. Chvíli přes ni nevidí, ale fyziky se to nedotkne —
-    /// pořád může všechno, jen neví kam. Platí se vlastním inkoustem, takže
-    /// je to volba mezi obranou a schválností.
+    /// Vystřelí kaňku, kterou má hráč nabitou z karty.
     ///
-    /// Dvojklep schválně: jedno klepnutí patří kreslení a praku a hra by se
-    /// jinak plnila kaňkami omylem.
-    private func tryThrowBlot(_ touch: UITouch) -> Bool {
+    /// **Dřív to byl dvojklep na soupeřovu polovinu — a to byl nesmysl:**
+    /// v ostré hře má každý svůj telefon a na soupeřův nedosáhne. Teď kaňku
+    /// odemkne karta a hráč ji vystřelí ze svého displeje kamkoli po stole;
+    /// zůstane tam do nejbližšího gólu.
+    private func tryLaunchArmedBlot(_ touch: UITouch) -> Bool {
+        guard isAuthoritative else { return false }
+
         let point = viewport.world(touch.location(in: self))
-        let now = touch.timestamp
+        guard let shooter = state.blotArmed.indices.first(where: { state.blotArmed[$0] })
+        else { return false }
 
-        let isDoubleTap = now - lastTapTime < 0.32
-            && point.distance(to: lastTapPoint) < 14
-        lastTapTime = now
-        lastTapPoint = point
+        // Kaňka nemá smysl na vlastní polovině — hází se soupeři.
+        guard ownerNearest(to: point) != shooter else { return false }
 
-        guard isDoubleTap, isAuthoritative else { return false }
-
-        // Kaňka se hází **na cizí půlku**, takže hází ten druhý: klepne-li
-        // někdo na půlku hráče 0, je to hráč 1 a naopak. Na vlastní půlku to
-        // nejde — bylo by to sebepoškozování.
-        let target = ownerNearest(to: point)
-        let attacker = sharedScreen ? (target == 0 ? 1 : 0) : localPlayer
-        guard target != attacker else { return false }
-
-        guard state.throwBlot(by: attacker, at: point,
-                              id: nextBlotID, seed: UInt64.random(in: 1...9_999_999)) else {
-            flashInkShortage(for: attacker)
-            return false
-        }
-
+        state.blots.append(Blot(id: nextBlotID, thrownBy: shooter, position: point,
+                                radius: BlotRules.radius, bornAt: state.time,
+                                seed: UInt64.random(in: 1...9_999_999)))
+        state.blotArmed[shooter] = false
         nextBlotID += 1
         goalTap.impactOccurred()
         SoundKit.shared.strokeBounce()
@@ -1591,6 +1742,13 @@ public final class ArenaScene: SKScene {
     private func beginDrawing(_ touches: Set<UITouch>) {
         for touch in touches {
             let start = viewport.world(touch.location(in: self))
+            let owner = sharedScreen ? ownerNearest(to: start) : localPlayer
+
+            // Karta „mráz" hráči na chvíli kreslení zakáže.
+            guard ArenaRules.mayDraw(player: owner, state: state) else {
+                flashInkShortage(for: owner)
+                continue
+            }
 
             // Před brankou se kreslit nesmí — tah tam ani nezačne.
             guard ArenaRules.mayDraw(at: start, goals: simulation.geometry.goals) else {

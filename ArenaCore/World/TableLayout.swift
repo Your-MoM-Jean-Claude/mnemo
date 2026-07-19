@@ -91,6 +91,51 @@ public struct Table: Equatable, Codable, Sendable {
     public func seat(for index: Int) -> Seat? {
         seats.first { $0.index == index }
     }
+
+    // MARK: - Škodicí pás
+
+    /// Hrací plocha **bez** škodicích pásů. Zdi a branky se staví po jejím
+    /// obvodu, ne po obvodu celého stolu.
+    ///
+    /// Před každým hráčem (na jeho vnější hraně, tam kde sedí) se ukrojí pruh
+    /// displeje, ve kterém leží jeho karty. Hraje se tedy na menší ploše než
+    /// je součet displejů — to je záměr, ne chyba: karty musí být po ruce
+    /// a přitom **na vlastním telefonu**, protože na soupeřův nikdo nedosáhne.
+    public var playBounds: Rect {
+        var minX = bounds.minX, maxX = bounds.maxX
+        var minY = bounds.minY, maxY = bounds.maxY
+
+        for seat in seats {
+            let direction = seat.seatDirection
+            if abs(direction.x) > abs(direction.y) {
+                if direction.x > 0 { maxX -= ArenaRules.cardBandDepth }
+                else { minX += ArenaRules.cardBandDepth }
+            } else {
+                if direction.y > 0 { maxY -= ArenaRules.cardBandDepth }
+                else { minY += ArenaRules.cardBandDepth }
+            }
+        }
+
+        return Rect(origin: Vec2(minX, minY), size: Vec2(maxX - minX, maxY - minY))
+    }
+
+    /// Pruh s kartami jednoho hráče: mezi hranou hrací plochy a vnějším
+    /// okrajem jeho displeje, široký přes celý jeho displej.
+    public func cardBand(for seat: Seat) -> Rect {
+        let screen = seat.screenRect
+        let play = playBounds
+        let direction = seat.seatDirection
+
+        if abs(direction.x) > abs(direction.y) {
+            let x = direction.x > 0 ? play.maxX : screen.minX
+            return Rect(origin: Vec2(x, screen.minY),
+                        size: Vec2(ArenaRules.cardBandDepth, screen.height))
+        } else {
+            let y = direction.y > 0 ? play.maxY : screen.minY
+            return Rect(origin: Vec2(screen.minX, y),
+                        size: Vec2(screen.width, ArenaRules.cardBandDepth))
+        }
+    }
 }
 
 public enum TableBuilder {

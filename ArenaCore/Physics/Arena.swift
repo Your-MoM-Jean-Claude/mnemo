@@ -222,6 +222,11 @@ public enum ArenaRules {
         return min(streakMaxBonus, 1 + streakSpeedBonus * steps)
     }
 
+    /// Jak hluboký je pás s kartami před každým hráčem (mm). O tenhle pruh
+    /// se u každého hráče zmenší hrací plocha — karty musí být po ruce
+    /// a **na vlastním telefonu**, protože na soupeřův nikdo nedosáhne.
+    public static var cardBandDepth: Double { CardRules.bandDepth }
+
     /// Ochranné pásmo před brankou (mm): uvnitř nesmí hráč kreslit.
     ///
     /// Bez něj stačí zalepit ústí branky čárou natěsno a bránit se nedá
@@ -266,6 +271,11 @@ public enum ArenaRules {
     /// (`noDrawRadius`), kde se kreslit nedá — ani vlastní, ani cizí.
     public static func mayDraw(at point: Vec2, goals: [Goal]) -> Bool {
         !goals.contains { $0.center.distance(to: point) < noDrawRadius }
+    }
+
+    /// Smí tenhle hráč vůbec kreslit? Karta „mráz" mu to na chvíli zakáže.
+    public static func mayDraw(player: Int, state: GameState) -> Bool {
+        state.sabotage(on: player) != .frozenInk
     }
 
     // MARK: - Pálkovací režim
@@ -340,19 +350,23 @@ public enum ArenaBuilder {
     public static func build(table: Table, seed: UInt64, sealGoals: Bool = false) -> ArenaGeometry {
         var rng = DeterministicRandom(seed: seed)
 
-        let goals = table.seats.map { makeGoal(seat: $0, bounds: table.bounds) }
+        // **Hraje se na `playBounds`, ne na celém stole.** Před každým hráčem
+        // je ukrojený pás s kartami; zdi a branky proto stojí uvnitř.
+        let field = table.playBounds
+
+        let goals = table.seats.map { makeGoal(seat: $0, bounds: field) }
         let openGoals = sealGoals ? [] : goals
-        let walls = makeWalls(bounds: table.bounds, goals: openGoals, rng: &rng)
-        let boundary = straightBoundary(bounds: table.bounds, goals: openGoals)
+        let walls = makeWalls(bounds: field, goals: openGoals, rng: &rng)
+        let boundary = straightBoundary(bounds: field, goals: openGoals)
         let island = table.island.map { makeIsland($0, rng: &rng) } ?? []
 
         return ArenaGeometry(walls: walls,
                              boundary: boundary,
                              island: island,
                              goals: goals,
-                             bounds: table.bounds,
+                             bounds: field,
                              slowMotionRadius: slowMotionRadius(goals: goals,
-                                                                center: table.bounds.center))
+                                                                center: field.center))
     }
 
     /// Rovný obvod přesně na hraně stolu, přerušený jen v brankách.

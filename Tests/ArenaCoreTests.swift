@@ -383,6 +383,120 @@ final class SimulationTests: XCTestCase {
         }
     }
 
+    // MARK: - Škodicí karty
+
+    /// Před každým hráčem se ukrojí pás s kartami, takže se hraje na menší
+    /// ploše než je součet displejů — a hrací plocha musí zůstat uvnitř stolu.
+    func testCardBandShrinksThePlayfieldForEveryPlayer() {
+        let phone = PhoneCatalog.model(identifier: "iPhone16,1")!
+
+        for layout in TableLayout.allCases {
+            let count = layout.playerRange.lowerBound
+            let table = TableBuilder.build(layout: layout,
+                                           phones: Array(repeating: phone, count: count))
+            let play = table.playBounds
+
+            XCTAssertLessThan(play.width, table.bounds.width + 0.001)
+            XCTAssertLessThan(play.height, table.bounds.height + 0.001)
+            XCTAssertGreaterThan(play.width, 20, "Hrací plocha se v \(layout) smrskla")
+            XCTAssertGreaterThan(play.height, 20, "Hrací plocha se v \(layout) smrskla")
+
+            // Každý hráč má svůj pás a ten leží na jeho displeji.
+            for seat in table.seats {
+                let band = table.cardBand(for: seat)
+                XCTAssertGreaterThan(band.width, 1)
+                XCTAssertGreaterThan(band.height, 1)
+                XCTAssertFalse(play.contains(band.center),
+                               "Pás s kartami hráče \(seat.index) zasahuje do hřiště")
+            }
+
+            // Zdi se staví po hrací ploše, ne po celém stole.
+            let geometry = ArenaBuilder.build(table: table, seed: 5)
+            XCTAssertEqual(geometry.bounds, play)
+        }
+    }
+
+    /// Karty se nabíjejí **jen z přebytku** inkoustu: dokud hráč kreslí,
+    /// nádrž se nenaplní a karty nerostou.
+    func testCardsChargeOnlyFromInkOverflow() {
+        var (simulation, state) = makeGame()
+        state.ball = Ball(position: simulation.geometry.bounds.center,
+                          velocity: Vec2(ArenaRules.launchSpeed, 0))
+
+        // Poloprázdná nádrž → všechno teče do inkoustu, karty stojí.
+        _ = state.ink[0].spend(StrokeRules.inkCapacity / 2)
+        for _ in 0..<600 {   // 10 s, na doplnění poloviny nádrže to nestačí
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertLessThan(state.ink[0].fraction, 1.0, "Nádrž se naplnila dřív, než měla")
+        XCTAssertEqual(state.cardCharge[0], 0, accuracy: 0.0001,
+                       "Karty se nabíjely, i když nebyl inkoust plný")
+
+        // Až se nádrž naplní, začne přebytek nabíjet karty.
+        for _ in 0..<3600 {   // 60 s
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertGreaterThan(state.cardCharge[0], 0,
+                             "Přebytek inkoustu karty nenabil")
+        XCTAssertLessThanOrEqual(state.cardCharge[0], 1.0)
+    }
+
+    /// Karta se spustí **až když kulička odejde z hráčova displeje**, míří na
+    /// toho, komu doletí, a stojí nabití.
+    func testCardFiresWhenBallLeavesTheOwnersPhone() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        var simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 42),
+                                    zones: table.seats.map(\.screenRect))
+        var state = GameState(ball: Ball(position: table.playBounds.center, velocity: .zero),
+                              playerCount: 2)
+        state.time = 5
+        state.cardCharge[0] = 1
+        state.selectedCard[0] = .reversedAim
+
+        // Kulička sedí u hráče 0 — karta nesmí vyjet.
+        state.ball = Ball(position: table.seats[0].screenRect.center, velocity: .zero)
+        _ = simulation.step(&state, dt: 1.0 / 60)
+        XCTAssertNil(state.sabotage[1], "Karta vyjela, i když kulička neodešla")
+
+        // Přesune se k soupeři → teď se spustí.
+        state.ball.position = table.seats[1].screenRect.center
+        var played: SabotageCard? = nil
+        for event in simulation.step(&state, dt: 1.0 / 60) {
+            if case .cardPlayed(_, let card, _) = event { played = card }
+        }
+        XCTAssertEqual(played, .reversedAim, "Karta se nespustila při odchodu kuličky")
+        XCTAssertEqual(state.sabotage(on: 1), .reversedAim, "Soupeř není postižený")
+        XCTAssertLessThan(state.cardCharge[0], 1, "Karta nestála nabití")
+    }
+
+    /// Obrácený odpal má tvrdý strop — jinak by soupeř trpěl, dokud si kuličku
+    /// drží u sebe.
+    func testReversedAimExpiresOnItsOwn() {
+        let phones = Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2)
+        let table = TableBuilder.build(layout: .duel, phones: phones)
+        var simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 42),
+                                    zones: table.seats.map(\.screenRect))
+        var state = GameState(ball: Ball(position: table.seats[1].screenRect.center,
+                                         velocity: .zero),
+                              playerCount: 2)
+        state.time = 5
+        state.realTime = 5
+        state.sabotage[1] = ActiveSabotage(card: .reversedAim, from: 0,
+                                           startedAt: state.realTime)
+
+        XCTAssertEqual(SabotageCard.reversedAim.maximumDuration, 5)
+
+        // Kulička stojí u branky, kde běží slow-mo — strop se přesto musí
+        // odpočítat v **reálném** čase, ne v tom zpomaleném.
+        for _ in 0..<Int(60 * 6) {   // 6 s skutečného času
+            _ = simulation.step(&state, dt: 1.0 / 60)
+        }
+        XCTAssertLessThan(state.time - 5, 6.0,
+                          "Herní čas neběžel pomaleji — test netestuje, co má")
+        XCTAssertNil(state.sabotage[1], "Obrácený odpal nikdy neskončil")
+    }
+
     /// Kaňka stojí inkoust, má prodlevu a **nesmí sáhnout na fyziku** —
     /// je to clona přes výhled, ne další čára.
     func testBlotCostsInkRespectsCooldownAndNeverTouchesPhysics() {

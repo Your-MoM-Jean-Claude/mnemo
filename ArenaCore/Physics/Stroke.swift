@@ -226,8 +226,14 @@ public struct InkTank: Equatable, Codable, Sendable {
         amount / StrokeRules.inkCapacity
     }
 
-    public mutating func refill(dt: Double) {
-        amount = min(StrokeRules.inkCapacity, amount + StrokeRules.inkRefillPerSecond * dt)
+    /// Doplní inkoust a **vrátí přebytek**, který se do nádrže už nevešel.
+    /// Z něj se nabíjejí karty: dokud hráč kreslí, nádrž se nenaplní
+    /// a karty nerostou.
+    @discardableResult
+    public mutating func refill(dt: Double) -> Double {
+        let wanted = amount + StrokeRules.inkRefillPerSecond * dt
+        amount = min(StrokeRules.inkCapacity, wanted)
+        return max(0, wanted - StrokeRules.inkCapacity)
     }
 
     /// Zkusí utratit inkoust. Vrátí `false`, když ho hráč nemá dost —

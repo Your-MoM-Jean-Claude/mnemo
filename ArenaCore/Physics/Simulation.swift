@@ -43,6 +43,11 @@ public enum GameEvent: Equatable, Sendable {
     case railed(at: Vec2, strokeID: UInt64)
     /// Kulička dosedla na desku po letu vzduchem.
     case landed(at: Vec2, impact: Double)
+    /// Někdo vynesl škodicí kartu. `target` je `nil` u karet, které se jen
+    /// nabijí hráči do ruky (kaňka do praku).
+    case cardPlayed(by: Int, card: SabotageCard, target: Int?)
+    /// Schválnost na hráči doběhla.
+    case sabotageEnded(on: Int, card: SabotageCard)
     /// Kulička dojela na konec svodu a vystřelila po tečně.
     case railLaunched(at: Vec2, speed: Double)
     /// Zlatonka se objevila v aréně.
@@ -79,7 +84,14 @@ public struct RidingState: Equatable, Sendable {
 /// Celý stav hry v jednom balíčku. Vlastní ho host; klientům se posílá
 /// jako snímek a oni ho jen vykreslují.
 public struct GameState: Equatable, Sendable {
+    /// Herní čas — **zpomaluje se u branky** (slow-mo). Podle něj stárnou
+    /// čáry a kaňky, protože ty patří ke hře.
     public var time: Double = 0
+
+    /// Skutečný čas od začátku zápasu. Neběží pomaleji u branky, takže
+    /// „5 sekund" znamená pět sekund i uprostřed obrany. Podle něj se měří
+    /// stropy škodicích karet.
+    public var realTime: Double = 0
     public var ball: Ball
     public var strokes: [Stroke] = []
     public var ink: [InkTank]
@@ -122,6 +134,26 @@ public struct GameState: Equatable, Sendable {
     /// Kaňky rozplácnuté po hřišti. Nezasahují do fyziky, jen zakrývají výhled.
     public var blots: [Blot] = []
 
+    // MARK: - Škodicí karty
+
+    /// Nabití karet každého hráče (0…1). Roste jen z **přebytku** inkoustu,
+    /// tedy až když má hráč plnou nádrž.
+    public var cardCharge: [Double]
+
+    /// Kterou kartu má hráč vybranou. Nabité může mít všechny, ale vystřelí
+    /// jen tu vybranou — proto je volba součástí taktiky.
+    public var selectedCard: [SabotageCard?]
+
+    /// Schválnosti, které právě někoho postihují (index = postižený hráč).
+    public var sabotage: [ActiveSabotage?]
+
+    /// Na čím displeji byla kulička v minulém kroku — z toho se pozná
+    /// okamžik „kulička mi odešla", který kartu spouští.
+    public var lastBallZone: Int? = nil
+
+    /// Čeká hráč na to, až vystřelí kaňku z praku? (karta `slungBlot`)
+    public var blotArmed: [Bool]
+
     /// Kdy naposledy který hráč hodil kaňku (herní čas) — kvůli prodlevě.
     public var lastBlotThrow: [Double] = []
 
@@ -148,7 +180,24 @@ public struct GameState: Equatable, Sendable {
         self.slingUsed = Array(repeating: false, count: playerCount)
         self.goalEffects = Array(repeating: GoalEffect(), count: playerCount)
         self.lastBlotThrow = Array(repeating: -100, count: playerCount)
+        self.cardCharge = Array(repeating: 0, count: playerCount)
+        self.selectedCard = Array(repeating: nil, count: playerCount)
+        self.sabotage = Array(repeating: nil, count: playerCount)
+        self.blotArmed = Array(repeating: false, count: playerCount)
         self.rallySpeed = ArenaRules.launchSpeed
+    }
+
+    /// Má tenhle hráč právě teď nabito na svou vybranou kartu?
+    public func canPlayCard(_ player: Int) -> Bool {
+        guard cardCharge.indices.contains(player),
+              let card = selectedCard[player] else { return false }
+        return cardCharge[player] >= card.cost
+    }
+
+    /// Postihuje hráče zrovna nějaká karta?
+    public func sabotage(on player: Int) -> SabotageCard? {
+        guard sabotage.indices.contains(player) else { return nil }
+        return sabotage[player]?.card
     }
 
     /// Hodí kaňku na dané místo. Vrátí `false`, když hráč nemá inkoust
@@ -307,6 +356,8 @@ public struct Simulation {
     public mutating func step(_ state: inout GameState, dt: Double) -> [GameEvent] {
         var events: [GameEvent] = []
 
+        state.realTime += dt
+
         let scaled = dt * timeScale(for: state.ball)
         state.time += scaled
 
@@ -327,13 +378,19 @@ public struct Simulation {
         state.rallySpeed = ArenaRules.rallyTargetSpeed(elapsed: state.rallyElapsed,
                                                        scale: state.speedScale)
 
+        // Inkoust se plní a jeho **přebytek** nabíjí karty.
         for index in state.ink.indices {
-            state.ink[index].refill(dt: scaled)
+            let overflow = state.ink[index].refill(dt: scaled)
+            if overflow > 0, state.cardCharge.indices.contains(index) {
+                state.cardCharge[index] = min(1, state.cardCharge[index]
+                    + overflow / CardRules.chargeFromOverflow)
+            }
         }
         state.strokes.removeAll { !$0.isAlive(at: state.time) }
         state.blots.removeAll { !$0.isAlive(at: state.time) }
         rechargeSlings(&state)
         updateSnitch(&state, events: &events)
+        updateSabotage(&state, events: &events)
 
         // Jízda po svodu: kuličku vede čára, ne volný let. Kolize ani góly se
         // neřeší — čáru nakreslil hráč uvnitř hřiště a gól může padnout až po
@@ -475,10 +532,16 @@ public struct Simulation {
             ? (away + motion.normalized * 1.4).normalized
             : away
 
-        let speed = min(ArenaRules.paddleMaxSpeed,
-                        max(ArenaRules.paddleMinSpeed, swing * ArenaRules.paddlePower))
+        // Karty: obrácený odpal pošle kuličku na druhou stranu, těžká kulička
+        // ubere ráně na síle.
+        let hitter = player ?? zoneOwner(of: finger)
+        let sign = aimSign(for: hitter, in: state)
+        let weight = heaviness(for: hitter, in: state)
 
-        state.ball.velocity = direction * speed
+        let speed = min(ArenaRules.paddleMaxSpeed,
+                        max(ArenaRules.paddleMinSpeed, swing * ArenaRules.paddlePower)) * weight
+
+        state.ball.velocity = direction * speed * sign
         state.lastPaddleHit = state.time
         state.lastStrokeTouch = state.time   // odpal se počítá jako pozornost
         state.riding = nil                   // odpal kuličku strhne i ze svodu
@@ -509,6 +572,67 @@ public struct Simulation {
             state.ball.vz = 0
         }
         events.append(.landed(at: state.ball.position, impact: impact))
+    }
+
+    // MARK: - Škodicí karty
+
+    /// Spouští a ukončuje karty.
+    ///
+    /// **Spoušť je odchod kuličky z hráčova displeje.** Nic jiného by nešlo:
+    /// na soupeřův telefon hráč nedosáhne, takže jediné, co k němu doputuje,
+    /// je kulička — a s ní i schválnost. Karta pak platí, dokud je kulička
+    /// u postiženého (nebo do stropu, který má karta sama).
+    private func updateSabotage(_ state: inout GameState, events: inout [GameEvent]) {
+        let zone = zoneOwner(of: state.ball.position)
+        defer { state.lastBallZone = zone }
+
+        // Doběhlé karty: buď vypršel strop, nebo kulička odešla od postiženého.
+        for player in state.sabotage.indices {
+            guard let active = state.sabotage[player] else { continue }
+            let expired = active.hasExpired(at: state.realTime)
+            let ballLeft = active.card.maximumDuration == nil
+                && zone != nil && zone != player
+                && state.lastBallZone == player
+            if expired || ballLeft {
+                state.sabotage[player] = nil
+                events.append(.sabotageEnded(on: player, card: active.card))
+            }
+        }
+
+        // Spuštění: kulička právě odešla z displeje hráče, který má nabito.
+        guard let previous = state.lastBallZone, previous != zone,
+              state.selectedCard.indices.contains(previous),
+              let card = state.selectedCard[previous],
+              state.canPlayCard(previous) else { return }
+
+        // Kaňka se nespouští sama — jen se hráči „nabije do praku".
+        if card == .slungBlot {
+            state.cardCharge[previous] -= card.cost
+            state.blotArmed[previous] = true
+            events.append(.cardPlayed(by: previous, card: card, target: nil))
+            return
+        }
+
+        // Cíl je ten, komu kulička letí; když letí do mrtvého pásu mezi
+        // telefony, počká se, až někam dorazí.
+        guard let target = zone, target != previous else { return }
+
+        state.cardCharge[previous] -= card.cost
+        state.sabotage[target] = ActiveSabotage(card: card, from: previous,
+                                                startedAt: state.realTime)
+        events.append(.cardPlayed(by: previous, card: card, target: target))
+    }
+
+    /// Otočí odpal, když je hráč pod kartou `reversedAim`.
+    private func aimSign(for player: Int?, in state: GameState) -> Double {
+        guard let player, state.sabotage(on: player) == .reversedAim else { return 1 }
+        return -1
+    }
+
+    /// Násobek účinku odpalu/odrazu — těžká kulička se hůř posílá pryč.
+    private func heaviness(for player: Int?, in state: GameState) -> Double {
+        guard let player, state.sabotage(on: player) == .heavyBall else { return 1 }
+        return 0.45
     }
 
     // MARK: - Zlatonka
@@ -692,8 +816,16 @@ public struct Simulation {
 
                 switch stroke.kind {
                 case .bounce:
-                    state.ball.velocity = state.ball.velocity
-                        .reflected(normal: hit.normal) * StrokeRules.bounceRestitution
+                    // Karty zasahují právě tady: `reversedAim` odraz otočí
+                    // na druhou stranu, `heavyBall` mu ubere na síle.
+                    let sign = aimSign(for: stroke.ownerIndex, in: state)
+                    let weight = heaviness(for: stroke.ownerIndex, in: state)
+                    let reflected = state.ball.velocity.reflected(normal: hit.normal)
+                    let along = reflected - hit.normal * reflected.dot(hit.normal)
+                    let across = hit.normal * reflected.dot(hit.normal)
+
+                    state.ball.velocity = (across * weight + along * sign)
+                        * StrokeRules.bounceRestitution
                     events.append(.bouncedOffStroke(at: hit.point, strokeID: stroke.id))
                     consumed.insert(stroke.id)
 

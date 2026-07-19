@@ -8,6 +8,38 @@ branku tím, že prstem kreslí odrazové plochy. Bez serveru, bez internetu.
 **Poslední aktualizace: 2026-07-19 (po prvním živém testu) — zpomaleno,
 kaňky, tekuté sklo místo neonu, opravená čísla v God View. 55 testů.**
 
+## ŽELEZNÉ PRAVIDLO — každý hraje jen na svém telefonu
+
+**God View je pouze ladicí nástroj.** V ostré hře má každý hráč vlastní telefon
+a na soupeřův **nedosáhne**. Každá herní akce proto musí jít udělat na vlastním
+displeji a k soupeři smí doputovat jen **přes sdílený svět — prakticky s kuličkou**.
+
+Na tomhle jsem už jednou naletěl: škodicí kaňka se házela **dvojklepem na
+soupeřovu polovinu**, což funguje jedině na sdíleném telefonu v prototypu.
+V produktu je to nesmysl. Nahrazeno kartou, viz níž.
+
+## Škodicí karty (19. 7.)
+
+Před každým hráčem je na **jeho** displeji pruh (`Table.cardBand`), ve kterém
+leží pět karet. O ten pruh se **zmenší hrací plocha** (`Table.playBounds`) —
+zdi i branky se staví po ní, ne po celém stole.
+
+- **Nabíjení jen z přebytku inkoustu:** `InkTank.refill` teď vrací, co se do
+  nádrže nevešlo, a teprve z toho rostou karty. Kdo hodně kreslí, kartu si
+  nenabije — to je celá volba. 120 mm přebytku ≈ 34 s spořivé hry.
+- **Nabité můžou být všechny, vybraná jen jedna.** Klepnutí do pásu vybírá.
+- **Spouští se odchodem kuličky z hráčova displeje** a míří na toho, komu
+  kulička letí. Platí, dokud je kulička u něj.
+- Karty: `reversedAim` (obrácený odpal, strop 5 s), `inkedBall` (tmavá
+  kulička), `slungBlot` (vystřelí se ze svého displeje, drží do gólu),
+  `heavyBall` (hůř se s ní hne), `frozenInk` (soupeř 3 s nekreslí).
+
+### Nález: stropy karet musí běžet na SKUTEČNÉM čase
+`GameState.time` se u branky zpomaluje (slow-mo), takže pětisekundová karta
+by se u branky protáhla na osmnáct — přesně to, co hráč vnímá jako nefér.
+Proto přibyl **`GameState.realTime`**, který slow-mo neovlivňuje, a stropy
+karet se měří podle něj.
+
 ## Nálezy z živého testu 19. 7.
 
 - **Odpaly i prak byly příliš rychlé.** Prst se po skle pohybuje řádově
