@@ -21,15 +21,24 @@ struct FileParser {
     /// so a multi-megabyte file cannot be read whole into memory.
     static let maxBytes = 4 * 1024 * 1024
 
+    /// Separators accepted between the two sides. " - " is the documented
+    /// format; a tab is what Quizlet, Anki and Excel export; the dashes are what
+    /// iOS and Word autocorrect turn " - " into. The leftmost one on a line wins.
+    static let separators = [" - ", "\t", " – ", " — "]
+
     static func parse(text: String) throws -> [Card] {
-        let lines = text.components(separatedBy: .newlines)
+        // A UTF-8 BOM (Notepad, Excel "CSV UTF-8") survived decoding as an
+        // invisible U+FEFF glued to the first word, so that card could never be
+        // answered correctly.
+        let clean = text.replacingOccurrences(of: "\u{FEFF}", with: "")
+        let lines = clean.components(separatedBy: .newlines)
         guard !lines.isEmpty else { throw ParseError.emptyFile }
 
         var cards: [Card] = []
-        for (_, raw) in lines.enumerated() {
+        for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
-            guard let range = line.range(of: " - ") else { continue }
+            guard let range = firstSeparator(in: line) else { continue }
             let front = String(line[line.startIndex..<range.lowerBound])
                 .trimmingCharacters(in: .whitespaces)
             let back  = String(line[range.upperBound...])
@@ -39,6 +48,12 @@ struct FileParser {
         }
         if cards.isEmpty { throw ParseError.noValidPairs }
         return cards
+    }
+
+    private static func firstSeparator(in line: String) -> Range<String.Index>? {
+        separators
+            .compactMap { line.range(of: $0) }
+            .min { $0.lowerBound < $1.lowerBound }
     }
 
     static func parse(url: URL) throws -> [Card] {

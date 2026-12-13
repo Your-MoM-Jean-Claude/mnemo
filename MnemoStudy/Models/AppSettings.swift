@@ -36,6 +36,35 @@ struct NotificationTime: Codable, Identifiable, Equatable {
     }
 }
 
+/// The Pro gate, as a plain value so it can be tested without StoreKit.
+///
+/// Model: the first `trialSessions` study sessions run with full access. After
+/// that the free tier keeps studying, audio and basic stats, plus
+/// `freeCustomDecks` decks of the user's own. Pro (one-time purchase) unlocks
+/// everything. Nothing is ever locked away from a user who already has it —
+/// decks over the limit stay studyable, only *adding* more is gated.
+struct AccessPolicy: Equatable {
+    static let trialSessions   = 5
+    static let freeCustomDecks = 1
+
+    var allAccess: Bool
+    var isProUnlocked: Bool
+    var sessionsUsed: Int
+
+    var inTrial: Bool { sessionsUsed < AccessPolicy.trialSessions }
+    var trialSessionsRemaining: Int { max(0, AccessPolicy.trialSessions - sessionsUsed) }
+
+    /// Full access = purchased, still within the trial, or the global override.
+    var hasPro: Bool { allAccess || isProUnlocked || inTrial }
+    /// What Settings shows as "Pro active" — the trial does not count.
+    var showsProActive: Bool { allAccess || isProUnlocked }
+
+    func srsActive(enabled: Bool) -> Bool { enabled && hasPro }
+    func canAddDeck(customDeckCount: Int) -> Bool {
+        hasPro || customDeckCount < AccessPolicy.freeCustomDecks
+    }
+}
+
 struct AppSettings: Codable {
     var language: AppLanguage = .en
     var dailyGoalMinutes: Int = 15

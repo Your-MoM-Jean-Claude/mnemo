@@ -129,8 +129,8 @@ class SettingsViewModel: ObservableObject {
     // After that, a soft free tier remains (bundled decks + studying + 1 custom
     // deck + audio + basic stats). Pro unlocks everything. No hard paywall.
 
-    static let trialSessions = 5
-    static let freeCustomDecks = 1
+    static let trialSessions   = AccessPolicy.trialSessions
+    static let freeCustomDecks = AccessPolicy.freeCustomDecks
 
     /// Leaves headroom under the iOS cap of 64 pending notification requests.
     /// The window still runs out eventually: an endless reminder needs a
@@ -139,21 +139,23 @@ class SettingsViewModel: ObservableObject {
     static let pendingBudget = 60
 
     var trialSessionsUsed: Int { settings.tempoProfile.sessions }
-    var inTrial: Bool { trialSessionsUsed < SettingsViewModel.trialSessions }
-    var trialSessionsRemaining: Int { max(0, SettingsViewModel.trialSessions - trialSessionsUsed) }
 
-    /// Free for everyone while the owner studies on TestFlight. Flip back to
-    /// false to restore the trial and the paywall; nothing else needs to change.
+    /// Free for everyone while the owner studies on TestFlight. MUST be false
+    /// in an App Store build — while it is true the paywall can never appear
+    /// and the purchase flow is untestable.
     static let allAccess = true
 
-    // Full access = purchased OR still within the value-based trial
-    var hasPro: Bool { Self.allAccess || isProUnlocked || inTrial }
+    var access: AccessPolicy {
+        AccessPolicy(allAccess: Self.allAccess, isProUnlocked: isProUnlocked,
+                     sessionsUsed: trialSessionsUsed)
+    }
 
-    // What the Pro row in Settings shows as active
-    var showsProActive: Bool { Self.allAccess || isProUnlocked }
-
-    // SRS only actually runs when enabled AND the user has Pro access
-    var srsActive: Bool { settings.srsEnabled && hasPro }
+    var inTrial: Bool                { access.inTrial }
+    var trialSessionsRemaining: Int  { access.trialSessionsRemaining }
+    var hasPro: Bool                 { access.hasPro }
+    var showsProActive: Bool         { access.showsProActive }
+    var srsActive: Bool              { access.srsActive(enabled: settings.srsEnabled) }
+    func canAddDeck(customDeckCount: Int) -> Bool { access.canAddDeck(customDeckCount: customDeckCount) }
 
     // MARK: - Notifications
 

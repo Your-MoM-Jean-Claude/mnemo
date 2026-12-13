@@ -6,7 +6,8 @@ struct MnemoStudyApp: App {
     @StateObject private var settings = SettingsViewModel()
 
     @State private var showSplash = true
-    @State private var didSeed    = false
+
+    init() { MnemoAppearance.apply() }
 
     var body: some Scene {
         WindowGroup {
@@ -34,20 +35,9 @@ struct MnemoStudyApp: App {
                 }
             }
             .preferredColorScheme(.dark)
-            .task {
-                // Parsing the 25 bundled .txt files used to run inside App.init(),
-                // on the main thread, before the first frame could be drawn. Parse
-                // off the main actor and only hop back to publish the result.
-                guard !didSeed else { return }
-                didSeed = true
-                guard library.decks.isEmpty, !library.hasStoredLibrary else { return }
-
-                let content = await Task.detached(priority: .userInitiated) {
-                    BundledLibraryLoader.buildContent()
-                }.value
-
-                BundledLibraryLoader.apply(content, to: library)
-            }
+            .tint(.mnemoGreen)
+            // No starter content any more: the library starts empty and the
+            // empty state walks the user to their first deck.
         }
     }
 

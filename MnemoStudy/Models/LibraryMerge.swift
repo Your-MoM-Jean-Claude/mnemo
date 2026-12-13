@@ -38,6 +38,65 @@ struct LibrarySnapshot {
     }
 }
 
+/// Housekeeping applied to every snapshot that is loaded or arrives from iCloud.
+///
+/// * Starter decks (`isBundled`, seeded by builds 41–46) are removed. They came
+///   back after deletion because another device or the iCloud copy still held
+///   them and the merge adopts decks it has not seen. Filtering every snapshot,
+///   not just the local one, is what stops that. A starter deck the user added
+///   cards of their own to is kept and becomes an ordinary deck.
+/// * The folders those decks lived in go too, if nothing else is in them.
+/// * "Wrong answers" decks without a live parent are dropped — including the
+///   hidden temp-of-temp decks that studying a temp deck used to create.
+/// * Stats of decks that no longer exist are dropped.
+enum LibraryCleanup {
+    static let starterFolderNames: Set<String> = ["CZ → AJ", "ES → AJ", "FR → AJ", "DE → AJ", "ZH → AJ"]
+
+    /// A card added more than this long after its deck was created is the
+    /// user's own; the seed created all of a deck's cards at once.
+    static let ownCardGrace: TimeInterval = 120
+
+    static func clean(_ snap: LibrarySnapshot) -> (snapshot: LibrarySnapshot, changed: Bool) {
+        var s = snap
+
+        // 1. starter decks
+        var kept: [Deck] = []
+        for var d in s.decks {
+            guard d.isBundled else { kept.append(d); continue }
+            let hasOwnCards = d.cards.contains { $0.createdAt.timeIntervalSince(d.createdAt) > ownCardGrace }
+            if hasOwnCards {
+                d.isBundled = false
+                kept.append(d)
+            }
+        }
+        s.decks = kept
+
+        // 2. temp decks whose parent is gone or is itself a temp deck
+        let realIDs = Set(s.decks.filter { !$0.isTemporary }.map { $0.id })
+        s.decks.removeAll { $0.isTemporary && !($0.parentDeckID.map(realIDs.contains) ?? false) }
+
+        // 3. empty starter folders
+        let usedFolders = Set(s.decks.compactMap { $0.folderID })
+        s.folders.removeAll { starterFolderNames.contains($0.name) && !usedFolders.contains($0.id) }
+
+        // 4. decks pointing at a folder that does not exist become unfiled
+        let folderIDs = Set(s.folders.map { $0.id })
+        for i in s.decks.indices {
+            if let f = s.decks[i].folderID, !folderIDs.contains(f) { s.decks[i].folderID = nil }
+        }
+
+        // 5. orphan stats
+        let allIDs = Set(s.decks.map { $0.id })
+        s.stats = s.stats.filter { allIDs.contains($0.key) }
+
+        let changed = s.decks.count != snap.decks.count
+            || s.folders.count != snap.folders.count
+            || s.stats.count != snap.stats.count
+            || zip(s.decks, snap.decks).contains { $0.isBundled != $1.isBundled || $0.folderID != $1.folderID }
+        return (s, changed)
+    }
+}
+
 enum LibraryMerge {
     /// `incoming` is the copy that won on timestamp, so it decides the content of
     /// everything both sides know about. What it must not decide is that content

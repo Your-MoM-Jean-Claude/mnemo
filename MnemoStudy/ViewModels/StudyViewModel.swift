@@ -159,9 +159,7 @@ class StudyViewModel: ObservableObject {
         switch config.mode {
         case .typing:
             if rev {
-                // expected answer is the FRONT side (case-insensitive exact match)
-                let t = (userInput ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-                return !t.isEmpty && item.card.front.trimmingCharacters(in: .whitespaces).lowercased() == t
+                return item.card.isCorrectFront(userInput ?? "")   // front alternatives via "/"
             } else {
                 return item.card.isCorrect(userInput ?? "")   // back alternatives via "/"
             }
@@ -174,7 +172,7 @@ class StudyViewModel: ObservableObject {
 
     // For quiz: the answer side collapsed to its primary alternative (no "/")
     private func primaryAnswer(_ card: Card, reversed: Bool) -> String {
-        reversed ? card.front : (card.backAlternatives.first ?? card.back)
+        reversed ? (card.frontAlternatives.first ?? card.front) : (card.backAlternatives.first ?? card.back)
     }
 
     // Correct option text for the current quiz card (for inline highlight)

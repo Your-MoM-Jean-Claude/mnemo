@@ -9,7 +9,6 @@ struct SettingsView: View {
     @State private var pickerMinute    = 0
     @State private var showPaywall     = false
     @State private var showSnoozed     = false
-    @State private var showRestored    = false
 
     var lang: AppLanguage { settings.language }
 
@@ -163,25 +162,6 @@ struct SettingsView: View {
                             }
                         }
 
-                        // Restore starter decks — deleting them all used to be a
-                        // one-way door, since seeding only ever ran once.
-                        Button {
-                            if BundledLibraryLoader.loadInto(library, force: true) {
-                                showRestored = true
-                            }
-                        } label: {
-                            settingsCard {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Label(lang.settingsRestoreBundled, systemImage: "arrow.clockwise")
-                                        .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
-                                    Text(lang.settingsRestoreBundledDesc)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                        .multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-
                         // Version
                         Text("Mnemo Study · \(lang.settingsVersion) \(AppInfo.versionString)")
                             .font(.caption).foregroundStyle(.secondary.opacity(0.5))
@@ -201,9 +181,6 @@ struct SettingsView: View {
                 PaywallView().environmentObject(settings)
             }
             .alert(lang.settingsSnoozed, isPresented: $showSnoozed) {
-                Button(lang.commonOK, role: .cancel) {}
-            }
-            .alert(lang.settingsRestoreBundledDone, isPresented: $showRestored) {
                 Button(lang.commonOK, role: .cancel) {}
             }
         }

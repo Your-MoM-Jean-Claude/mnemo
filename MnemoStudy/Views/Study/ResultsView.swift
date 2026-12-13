@@ -44,7 +44,7 @@ struct ResultsView: View {
                 HStack(spacing: 0) {
                     statCell(value: "\(result.totalAnswered)", label: lang.resultsAnswered)
                     Divider().frame(height: 40).overlay(Color.white.opacity(0.1))
-                    statCell(value: "\(result.totalCorrect)", label: lang.resultsAccuracy)
+                    statCell(value: "\(result.totalCorrect)", label: lang.resultsCorrect)
                     Divider().frame(height: 40).overlay(Color.white.opacity(0.1))
                     statCell(value: durationString, label: lang.resultsTime)
                 }

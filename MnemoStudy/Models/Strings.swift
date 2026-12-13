@@ -45,9 +45,9 @@ extension AppLanguage {
           "¿Eliminar este mazo? No se puede deshacer.")
     }
     var deleteFolderConfirm: String {
-        t("Delete this folder AND all decks inside it? This can't be undone.",
-          "Smazat tuto složku i se všemi knihovnami uvnitř? Tuto akci nelze vrátit.",
-          "¿Eliminar esta carpeta y todos sus mazos? No se puede deshacer.")
+        t("Delete this folder? You can keep its decks or delete them too.",
+          "Smazat tuto složku? Knihovny v ní můžete ponechat, nebo smazat s ní.",
+          "¿Eliminar esta carpeta? Puedes conservar sus mazos o eliminarlos también.")
     }
 
     // MARK: - Deck editor
@@ -205,6 +205,72 @@ extension AppLanguage {
     var libraryMoveOut: String       { t("Remove from folder","Vyjmout ze složky", "Quitar de la carpeta") }
     var libraryMoveToFolderTitle: String { t("Move to folder", "Přesunout do složky", "Mover a carpeta") }
 
+    // MARK: - Library (build 47: folders, bulk actions)
+    var libraryStartTitle: String    { t("Start your first deck", "Založte první knihovnu", "Crea tu primer mazo") }
+    var libraryStartHint: String {
+        t("Write your own word pairs or import a .txt file. Folders keep larger collections tidy.",
+          "Napište vlastní dvojice slov nebo naimportujte .txt soubor. Složky udrží pořádek i ve větší sbírce.",
+          "Escribe tus propios pares de palabras o importa un archivo .txt. Las carpetas mantienen el orden.")
+    }
+    var libraryFolders: String       { t("Folders", "Složky", "Carpetas") }
+    var libraryDecksSection: String  { t("Decks", "Knihovny", "Mazos") }
+    var libraryUnfiled: String       { t("Not in a folder", "Mimo složky", "Sin carpeta") }
+    var libraryEdit: String          { t("Edit", "Upravit", "Editar") }
+    var libraryDone: String          { t("Done", "Hotovo", "Listo") }
+    var libraryEditText: String      { t("Edit as text", "Upravit jako text", "Editar como texto") }
+    var libraryMoveSelected: String  { t("Move", "Přesunout", "Mover") }
+    var librarySelectedCount: String { t("selected", "vybráno", "seleccionados") }
+    var bulkDeleteConfirm: String {
+        t("Delete the selected items? This can't be undone.",
+          "Smazat vybrané položky? Tuto akci nelze vrátit.",
+          "¿Eliminar los elementos seleccionados? No se puede deshacer.")
+    }
+    var folderOpen: String           { t("Open", "Otevřít", "Abrir") }
+    var folderAddDeck: String        { t("New deck here", "Nová knihovna sem", "Nuevo mazo aquí") }
+    var folderImportHere: String     { t("Import file here", "Importovat sem", "Importar aquí") }
+    var folderDelete: String         { t("Delete folder", "Smazat složku", "Eliminar carpeta") }
+    var folderDeleteKeep: String     { t("Delete folder, keep its decks", "Smazat složku, knihovny ponechat", "Eliminar carpeta, conservar mazos") }
+    var folderDeleteAll: String      { t("Delete folder and its decks", "Smazat složku i s knihovnami", "Eliminar carpeta y sus mazos") }
+    var folderDecksCount: String     { t("decks", "knihoven", "mazos") }
+    var folderColor: String          { t("Folder colour", "Barva složky", "Color de carpeta") }
+    var folderEmptyTitle: String     { t("This folder is empty", "Složka je prázdná", "Carpeta vacía") }
+    var folderEmptyHint: String {
+        t("Create a deck here, import a file, or move decks in from the library (swipe a deck → Move).",
+          "Vytvořte tu knihovnu, naimportujte soubor, nebo sem přesuňte knihovny (přejeďte po knihovně → Přesunout).",
+          "Crea un mazo aquí, importa un archivo o mueve mazos (desliza un mazo → Mover).")
+    }
+    var moveSheetTitle: String       { t("Move to…", "Přesunout do…", "Mover a…") }
+    var moveNoFolder: String         { t("No folder", "Bez složky", "Sin carpeta") }
+    var moveNewFolder: String        { t("New folder…", "Nová složka…", "Nueva carpeta…") }
+    var homeStreak: String           { t("day streak", "dní v řadě", "días seguidos") }
+    var homeTodayMinutes: String     { t("min today", "min dnes", "min hoy") }
+    var editorFolder: String         { t("Folder", "Složka", "Carpeta") }
+    var resultsCorrect: String       { t("Correct", "Správně", "Correctas") }
+
+    // MARK: - Paywall states
+    var paywallLoading: String       { t("Loading price…", "Načítám cenu…", "Cargando precio…") }
+    var paywallUnavailable: String {
+        t("The App Store isn't responding. Check your connection and try again.",
+          "App Store neodpovídá. Zkontrolujte připojení a zkuste to znovu.",
+          "La App Store no responde. Revisa tu conexión e inténtalo de nuevo.")
+    }
+    var paywallRetry: String         { t("Try again", "Zkusit znovu", "Reintentar") }
+    var paywallPending: String {
+        t("Purchase is waiting for approval. Pro unlocks as soon as it's approved.",
+          "Nákup čeká na schválení. Pro se odemkne, jakmile bude schválen.",
+          "La compra está pendiente de aprobación. Pro se desbloqueará al aprobarse.")
+    }
+    var paywallRestoreFailed: String {
+        t("Couldn't reach the App Store to restore. Try again when you're online.",
+          "Nepodařilo se spojit s App Store. Zkuste obnovit znovu, až budete online.",
+          "No se pudo contactar con la App Store. Inténtalo de nuevo con conexión.")
+    }
+    var paywallTrialIntro: String {
+        t("Unlock everything, once and for good.",
+          "Odemkněte vše jednou provždy.",
+          "Desbloquéalo todo, de una vez.")
+    }
+
     // MARK: - Common
     var commonOK: String             { t("OK",    "OK",     "OK") }
     var commonAdd: String            { t("Add",   "Přidat", "Añadir") }
@@ -241,21 +307,6 @@ extension AppLanguage {
     // MARK: - Statistics
     var statsLast7Days: String { t("Last 7 days", "Posledních 7 dní", "Últimos 7 días") }
 
-    // MARK: - Restore starter decks
-    var settingsRestoreBundled: String {
-        t("Restore starter decks", "Obnovit vzorové knihovny", "Restaurar mazos iniciales")
-    }
-    var settingsRestoreBundledDesc: String {
-        t("Adds the built-in language decks back to your library. Your own decks are untouched.",
-          "Přidá vestavěné jazykové knihovny zpět do knihovny. Vlastních knihoven se to nedotkne.",
-          "Vuelve a añadir los mazos integrados. Tus propios mazos no se tocan.")
-    }
-    var settingsRestoreBundledDone: String {
-        t("Starter decks restored", "Vzorové knihovny obnoveny", "Mazos iniciales restaurados")
-    }
-
-    // MARK: - Tabs (info + feedback)
-    var tabInfo: String              { t("Info",     "Info",       "Info") }
     var tabFeedback: String          { t("Feedback", "Zpětná vazba","Opiniones") }
 
     // MARK: - Feedback

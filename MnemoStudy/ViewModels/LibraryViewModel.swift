@@ -67,12 +67,18 @@ class LibraryViewModel: ObservableObject {
         return String(t.prefix(LibraryViewModel.maxDeckNameLength))
     }
 
-    func addDeck(name: String, folderID: UUID? = nil) {
-        var d = Deck(name: clamped(name))
+    /// Creates a deck and returns its id, or nil for a blank name. A name of
+    /// only spaces used to produce a deck with no visible title.
+    @discardableResult
+    func addDeck(name: String, folderID: UUID? = nil, cards: [Card] = []) -> UUID? {
+        let n = clamped(name)
+        guard !n.isEmpty else { return nil }
+        var d = Deck(name: n, cards: cards)
         d.folderID  = folderID
         d.sortOrder = decks.count
         decks.append(d)
         save()
+        return d.id
     }
 
     func deleteDeck(id: UUID) {
@@ -87,8 +93,11 @@ class LibraryViewModel: ObservableObject {
     }
 
     func renameDeck(id: UUID, name: String) {
-        guard let i = decks.firstIndex(where: { $0.id == id }) else { return }
-        decks[i].name = clamped(name)
+        let n = clamped(name)
+        guard !n.isEmpty, let i = decks.firstIndex(where: { $0.id == id }) else { return }
+        decks[i].name = n
+        // the linked "wrong answers" deck carries the parent's name
+        for t in decks.indices where decks[t].parentDeckID == id { decks[t].name = n }
         save()
     }
 
@@ -149,8 +158,33 @@ class LibraryViewModel: ObservableObject {
 
     // MARK: - Folder CRUD
 
-    func addFolder(name: String) {
-        folders.append(DeckFolder(name: clamped(name), sortOrder: folders.count))
+    @discardableResult
+    func addFolder(name: String, colorIndex: Int? = nil) -> UUID? {
+        let n = clamped(name)
+        guard !n.isEmpty else { return nil }
+        // New folders cycle through the palette so neighbours differ.
+        let f = DeckFolder(name: n, sortOrder: folders.count,
+                           colorIndex: colorIndex ?? (folders.count % LibraryViewModel.folderColorCount))
+        folders.append(f)
+        save()
+        return f.id
+    }
+
+    static let folderColorCount = 8
+
+    func setFolderColor(id: UUID, colorIndex: Int) {
+        guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[i].colorIndex = colorIndex
+        save()
+    }
+
+    /// Deletes a folder. With `keepDecks` its decks move to the top level
+    /// instead of being deleted with it.
+    func deleteFolder(id: UUID, keepDecks: Bool) {
+        guard keepDecks else { deleteFolder(id: id); return }
+        for i in decks.indices where decks[i].folderID == id { decks[i].folderID = nil }
+        folders.removeAll { $0.id == id }
+        for i in folders.indices { folders[i].sortOrder = i }
         save()
     }
 
@@ -170,8 +204,9 @@ class LibraryViewModel: ObservableObject {
     }
 
     func renameFolder(id: UUID, name: String) {
-        guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
-        folders[i].name = clamped(name)
+        let n = clamped(name)
+        guard !n.isEmpty, let i = folders.firstIndex(where: { $0.id == id }) else { return }
+        folders[i].name = n
         save()
     }
 
@@ -183,6 +218,65 @@ class LibraryViewModel: ObservableObject {
         folders.insert(f, at: insertAt)
         for i in folders.indices { folders[i].sortOrder = i }
         save()
+    }
+
+    // MARK: - Bulk + ordered operations (folder management)
+
+    /// Real (non-temporary) decks in a folder, or unfiled ones for nil, in
+    /// display order.
+    func decks(inFolder folderID: UUID?) -> [Deck] {
+        decks.filter { !$0.isTemporary && $0.folderID == folderID }
+    }
+
+    func tempDeck(for deckID: UUID) -> Deck? {
+        decks.first { $0.isTemporary && $0.parentDeckID == deckID }
+    }
+
+    func moveDecks(ids: Set<UUID>, toFolder folderID: UUID?) {
+        guard !ids.isEmpty else { return }
+        for i in decks.indices {
+            let owner = decks[i].isTemporary ? decks[i].parentDeckID : decks[i].id
+            if let o = owner, ids.contains(o) { decks[i].folderID = folderID }
+        }
+        save()
+    }
+
+    func deleteDecks(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for id in ids {
+            deckStats.removeValue(forKey: id)
+            for t in decks where t.parentDeckID == id { deckStats.removeValue(forKey: t.id) }
+        }
+        decks.removeAll { ids.contains($0.id) || ($0.parentDeckID.map(ids.contains) ?? false) }
+        renumberDecks()
+        save()
+    }
+
+    /// Reorders the decks shown for one folder (List `onMove` offsets are
+    /// relative to that subset). Decks outside the subset keep their slots.
+    func reorderDecks(inFolder folderID: UUID?, from source: IndexSet, to destination: Int) {
+        var subset = decks(inFolder: folderID).map { $0.id }
+        subset.move(fromOffsets: source, toOffset: destination)
+        let members = Set(subset)
+        var it = subset.makeIterator()
+        let byID = Dictionary(uniqueKeysWithValues: decks.map { ($0.id, $0) })
+        decks = decks.map { d in
+            guard members.contains(d.id), let next = it.next(), let nd = byID[next] else { return d }
+            return nd
+        }
+        renumberDecks()
+        save()
+    }
+
+    func moveFolders(from source: IndexSet, to destination: Int) {
+        folders.move(fromOffsets: source, toOffset: destination)
+        for i in folders.indices { folders[i].sortOrder = i }
+        save()
+    }
+
+    func folderSummary(_ folderID: UUID) -> (decks: Int, cards: Int) {
+        let ds = decks(inFolder: folderID)
+        return (ds.count, ds.reduce(0) { $0 + $1.cards.count })
     }
 
     // Reorder a deck to sit before targetID; also adopts the target's folder
@@ -217,6 +311,7 @@ class LibraryViewModel: ObservableObject {
             let n = clamped(name ?? url.deletingPathExtension().lastPathComponent)
             var deck = Deck(name: n.isEmpty ? "Import" : n, cards: cards)
             deck.folderID = folderID
+            deck.sortOrder = decks.count
             decks.append(deck)
             save()
             return true
@@ -232,8 +327,10 @@ class LibraryViewModel: ObservableObject {
         clearError()
         do {
             let cards = try FileParser.parse(text: text)
-            var deck = Deck(name: clamped(name), cards: cards)
+            let n = clamped(name)
+            var deck = Deck(name: n.isEmpty ? "Import" : n, cards: cards)
             deck.folderID = folderID
+            deck.sortOrder = decks.count
             decks.append(deck)
             save()
             return true
@@ -319,13 +416,23 @@ class LibraryViewModel: ObservableObject {
         let srsEnabled = settings.srsActive
         let profile    = settings.settings.tempoProfile
 
+        // The deck can be gone by the time a session ends — a "wrong answers"
+        // deck retired by the previous run and then replayed via "Study again".
+        // The time studied still counts; per-deck stats would only be orphans.
+        guard let studied = deck(id: result.deckID) else {
+            if calibrate { settings.recordCalibration(result.correctAdjustedTimes) }
+            if countDay { recordDay(result.date, minutes: result.duration / 60) }
+            save()
+            return
+        }
+
         var stat = deckStats[result.deckID] ?? DeckStats(deckID: result.deckID)
         stat.apply(result)
 
         // Update per-card stats — ONLY for cards actually answered this session.
         // (A card is answered iff it has a recorded response time. Cards merely
         // present in the deck but not studied must not be counted.)
-        for card in deck(id: result.deckID)?.cards ?? [] {
+        for card in studied.cards {
             guard let adjusted = result.cardAdjustedTimes[card.id] else { continue }
             let wasCorrect = !result.wrongCardIDs.contains(card.id)
             var cs = stat.cardStats[card.id] ?? CardStats()
@@ -359,13 +466,15 @@ class LibraryViewModel: ObservableObject {
             decks[i].lastStudied = result.date
         }
 
-        // Handle wrong cards → temporary deck
-        if !result.wrongCardIDs.isEmpty {
+        // Handle wrong cards → temporary deck. Mistakes made while studying a
+        // temp deck stay in that deck; building a temp deck *of* it produced a
+        // hidden deck the library never shows and nothing ever deleted.
+        if !result.wrongCardIDs.isEmpty && !studied.isTemporary {
             updateTemporaryDeck(for: result.deckID, wrongCardIDs: result.wrongCardIDs)
         }
 
         // If this WAS a temp deck, remove cards answered correctly 3× in a row
-        if deck(id: result.deckID)?.parentDeckID != nil {
+        if studied.isTemporary {
             cleanTemporaryDeck(id: result.deckID)
         }
 
@@ -564,6 +673,16 @@ class LibraryViewModel: ObservableObject {
            let v = SafeJSON.dictionary(String.self, DayStat.self, from: d) { dayStats  = v }
 
         if dayStats.isEmpty && !deckStats.isEmpty { rebuildDayStats() }
+
+        let (clean, changed) = LibraryCleanup.clean(currentSnapshot())
+        if changed {
+            decks     = clean.decks
+            folders   = clean.folders
+            deckStats = clean.stats
+            // Local only. Pushing here would stamp a fresh sync date over edits
+            // another device made, and iCloud copies are cleaned on read anyway.
+            save(pushToCloud: false)
+        }
     }
 
     /// Backfill the per-day rollup for libraries saved before it existed.
@@ -598,7 +717,7 @@ class LibraryViewModel: ObservableObject {
            let v = SafeJSON.dictionary(UUID.self, DeckStats.self, from: sd)  { snap.stats = v }
         if let dd = cloud.data(forKey: daysKey),
            let v = SafeJSON.dictionary(String.self, DayStat.self, from: dd)  { snap.days = v }
-        return snap
+        return LibraryCleanup.clean(snap).snapshot
     }
 
     private func mergeFromCloudIfNewer() {

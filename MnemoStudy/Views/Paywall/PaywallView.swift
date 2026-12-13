@@ -5,8 +5,10 @@ struct PaywallView: View {
     @EnvironmentObject var settings: SettingsViewModel
     @Environment(\.dismiss) var dismiss
     @State private var product: Product?
+    @State private var loadFailed = false
     @State private var isPurchasing = false
     @State private var purchaseError: String?
+    @State private var notice: String?
 
     static let productID = SettingsViewModel.productID
     var lang: AppLanguage { settings.language }
@@ -43,7 +45,7 @@ struct PaywallView: View {
                                        startPoint: .leading, endPoint: .trailing))
                     .padding(.bottom, 8)
 
-                Text(lang.paywallSubtitle)
+                Text(settings.inTrial ? lang.paywallTrialIntro : lang.paywallSubtitle)
                     .font(.subheadline).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
@@ -59,7 +61,9 @@ struct PaywallView: View {
                 .padding(20).glassCard().padding(.horizontal)
                 .padding(.bottom, 28)
 
-                // Price + buy
+                // Price + buy. The button used to be live even when the product
+                // had not loaded, and tapping it then did nothing at all — the
+                // classic "unresponsive purchase button" App Review rejection.
                 if let p = product {
                     Text(p.displayPrice)
                         .font(.system(size: 36, weight: .bold, design: .rounded))
@@ -69,13 +73,30 @@ struct PaywallView: View {
                     Text(lang.paywallCancelAnytime)
                         .font(.caption2).foregroundStyle(.secondary)
                         .padding(.bottom, 16)
+
+                    PrimaryButton(title: isPurchasing ? "…" : lang.paywallPurchase, color: .mnemoGreen) {
+                        Task { await purchase() }
+                    }
+                    .padding(.horizontal)
+                    .disabled(isPurchasing)
+                } else if loadFailed {
+                    Text(lang.paywallUnavailable)
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32).padding(.bottom, 12)
+                    SecondaryButton(title: lang.paywallRetry, icon: "arrow.clockwise") {
+                        Task { await loadProduct() }
+                    }
+                    .padding(.horizontal)
+                } else {
+                    ProgressView().tint(Color.mnemoGreen).padding(.bottom, 6)
+                    Text(lang.paywallLoading).font(.caption).foregroundStyle(.secondary)
                 }
 
-                PrimaryButton(title: lang.paywallPurchase, color: .mnemoGreen) {
-                    Task { await purchase() }
+                if let notice {
+                    Text(notice).font(.caption).foregroundStyle(Color.mnemoGold)
+                        .multilineTextAlignment(.center).padding(.horizontal, 32).padding(.top, 8)
                 }
-                .padding(.horizontal)
-                .disabled(isPurchasing)
 
                 Button(lang.paywallRestore) {
                     Task { await restore() }
@@ -90,10 +111,18 @@ struct PaywallView: View {
                 Spacer()
             }
         }
-        .task {
-            if let products = try? await Product.products(for: [Self.productID]) {
-                product = products.first
-            }
+        .task { await loadProduct() }
+    }
+
+    private func loadProduct() async {
+        loadFailed = false
+        do {
+            product = try await Product.products(for: [Self.productID]).first
+            // An empty answer means the product id is not live for this build
+            // (not yet approved, or missing agreements) — say so, don't spin.
+            loadFailed = (product == nil)
+        } catch {
+            loadFailed = true
         }
     }
 
@@ -102,6 +131,8 @@ struct PaywallView: View {
     private func purchase() async {
         guard let p = product else { return }
         isPurchasing = true
+        purchaseError = nil
+        notice = nil
         do {
             let result = try await p.purchase()
             switch result {
@@ -113,9 +144,17 @@ struct PaywallView: View {
                     // which makes the App Store re-present a purchase already paid for.
                     await transaction.finish()
                     dismiss()
-                default: break
+                case .unverified:
+                    purchaseError = lang.paywallUnavailable
                 }
-            default: break
+            case .pending:
+                // Ask to Buy / SCA: the listener in SettingsViewModel unlocks
+                // Pro when the approval arrives.
+                notice = lang.paywallPending
+            case .userCancelled:
+                break
+            @unknown default:
+                break
             }
         } catch {
             purchaseError = error.localizedDescription
@@ -125,7 +164,14 @@ struct PaywallView: View {
 
     private func restore() async {
         purchaseError = nil
-        try? await AppStore.sync()
+        do {
+            try await AppStore.sync()
+        } catch {
+            // Offline or App Store unreachable — this used to fall through to
+            // "no purchase found", which told a paying user they never paid.
+            purchaseError = lang.paywallRestoreFailed
+            return
+        }
         var found = false
         for await result in Transaction.currentEntitlements {
             if case .verified(let t) = result,
