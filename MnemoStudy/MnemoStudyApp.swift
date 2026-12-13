@@ -36,8 +36,10 @@ struct MnemoStudyApp: App {
             }
             .preferredColorScheme(.dark)
             .tint(.mnemoGreen)
-            // No starter content any more: the library starts empty and the
-            // empty state walks the user to their first deck.
+            .task {
+                // One small sample folder, once per Apple ID (see SampleLibrary).
+                library.seedSamplesIfNeeded(folderName: settings.language.sampleFolderName)
+            }
         }
     }
 

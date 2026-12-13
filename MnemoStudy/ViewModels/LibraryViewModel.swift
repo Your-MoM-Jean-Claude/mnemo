@@ -15,6 +15,8 @@ class LibraryViewModel: ObservableObject {
     private let daysKey     = "ms_days"
     private let syncDateKey = "ms_syncDate"
     private let touchedKey  = "ms_userTouched"
+    static let samplesSeededKey   = "ms_samplesSeeded"
+    static let sampleTombstoneKey = "ms_sampleTombstones"
 
     static let maxDeckNameLength = 120
     static let maxStoredDays     = 730
@@ -52,6 +54,57 @@ class LibraryViewModel: ObservableObject {
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    // MARK: - Sample decks
+
+    /// Sample ids the user deleted, on this device or any other.
+    var sampleTombstones: Set<UUID> {
+        let local = UserDefaults.standard.data(forKey: Self.sampleTombstoneKey)
+            .flatMap { try? JSONDecoder().decode([UUID].self, from: $0) } ?? []
+        let remote = cloud.data(forKey: Self.sampleTombstoneKey)
+            .flatMap { try? JSONDecoder().decode([UUID].self, from: $0) } ?? []
+        return Set(local).union(remote)
+    }
+
+    private func recordSampleDeletion(_ ids: Set<UUID>) {
+        let hit = ids.intersection(SampleLibrary.allIDs)
+        guard !hit.isEmpty else { return }
+        let all = Array(sampleTombstones.union(hit))
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: Self.sampleTombstoneKey)
+            cloud.set(data, forKey: Self.sampleTombstoneKey)
+        }
+    }
+
+    /// Adds the sample folder once per Apple ID — never again after that, even
+    /// in later builds, and never after the user deleted it.
+    @discardableResult
+    func seedSamplesIfNeeded(folderName: String) -> Bool {
+        let ud = UserDefaults.standard
+        guard !ud.bool(forKey: Self.samplesSeededKey),
+              !cloud.bool(forKey: Self.samplesSeededKey) else { return false }
+        ud.set(true, forKey: Self.samplesSeededKey)
+        cloud.set(true, forKey: Self.samplesSeededKey)
+
+        let tomb = sampleTombstones
+        guard !tomb.contains(SampleLibrary.folderID) else { return false }
+        let content = SampleLibrary.content(folderName: folderName,
+                                            colorIndex: folders.count % LibraryViewModel.folderColorCount)
+        let newDecks = content.decks.filter { d in
+            !tomb.contains(d.id) && !decks.contains { $0.id == d.id }
+        }
+        guard !newDecks.isEmpty else { return false }
+        if !folders.contains(where: { $0.id == SampleLibrary.folderID }) {
+            folders.insert(content.folder, at: 0)
+            for i in folders.indices { folders[i].sortOrder = i }
+        }
+        decks.append(contentsOf: newDecks)
+        renumberDecks()
+        // Local only, like the old seed: pushing would stamp a fresh sync date
+        // over a real iCloud library that has not downloaded yet.
+        save(pushToCloud: false)
+        return true
+    }
+
     // MARK: - Deck CRUD
 
     /// Keeps `sortOrder` in step with the actual array order. Every mutator that
@@ -82,6 +135,7 @@ class LibraryViewModel: ObservableObject {
     }
 
     func deleteDeck(id: UUID) {
+        recordSampleDeletion([id])
         // Drop the deck, its linked temp deck, and BOTH of their stats — leaving
         // stats behind kept the iCloud payload growing after every deletion.
         let linked = decks.filter { $0.parentDeckID == id }.map { $0.id }
@@ -182,6 +236,7 @@ class LibraryViewModel: ObservableObject {
     /// instead of being deleted with it.
     func deleteFolder(id: UUID, keepDecks: Bool) {
         guard keepDecks else { deleteFolder(id: id); return }
+        recordSampleDeletion([id])
         for i in decks.indices where decks[i].folderID == id { decks[i].folderID = nil }
         folders.removeAll { $0.id == id }
         for i in folders.indices { folders[i].sortOrder = i }
@@ -191,6 +246,7 @@ class LibraryViewModel: ObservableObject {
     func deleteFolder(id: UUID) {
         // Delete the folder AND everything inside it (decks + their temp decks + stats)
         let insideIDs = decks.filter { $0.folderID == id }.map { $0.id }
+        recordSampleDeletion(Set(insideIDs).union([id]))
         for deckID in insideIDs {
             deckStats.removeValue(forKey: deckID)
             for orphan in decks.filter({ $0.parentDeckID == deckID }) {
@@ -243,6 +299,7 @@ class LibraryViewModel: ObservableObject {
 
     func deleteDecks(ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
+        recordSampleDeletion(ids)
         for id in ids {
             deckStats.removeValue(forKey: id)
             for t in decks where t.parentDeckID == id { deckStats.removeValue(forKey: t.id) }
@@ -674,7 +731,7 @@ class LibraryViewModel: ObservableObject {
 
         if dayStats.isEmpty && !deckStats.isEmpty { rebuildDayStats() }
 
-        let (clean, changed) = LibraryCleanup.clean(currentSnapshot())
+        let (clean, changed) = LibraryCleanup.clean(currentSnapshot(), sampleTombstones: sampleTombstones)
         if changed {
             decks     = clean.decks
             folders   = clean.folders
@@ -717,7 +774,7 @@ class LibraryViewModel: ObservableObject {
            let v = SafeJSON.dictionary(UUID.self, DeckStats.self, from: sd)  { snap.stats = v }
         if let dd = cloud.data(forKey: daysKey),
            let v = SafeJSON.dictionary(String.self, DayStat.self, from: dd)  { snap.days = v }
-        return LibraryCleanup.clean(snap).snapshot
+        return LibraryCleanup.clean(snap, sampleTombstones: sampleTombstones).snapshot
     }
 
     private func mergeFromCloudIfNewer() {

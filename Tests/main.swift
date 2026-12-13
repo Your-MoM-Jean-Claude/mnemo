@@ -29,7 +29,7 @@ func fail(_ msg: String) {
 
 func resetStores() {
     for k in ["ms_decks", "ms_folders", "ms_stats", "ms_days", "ms_syncDate",
-              "ms_userTouched", "ms_cleanupVersion"] {
+              "ms_userTouched", "ms_cleanupVersion", "ms_samplesSeeded", "ms_sampleTombstones"] {
         UserDefaults.standard.removeObject(forKey: k)
     }
     #if !canImport(Darwin)
@@ -571,6 +571,83 @@ test("session on a deck deleted meanwhile still counts toward trial and day") {
     lib.recordSession(result: result(deck: Deck(name: "gone", cards: cards(2))), settings: s)
     check(s.settings.tempoProfile.sessions == 1, "trial counted")
     check(lib.todayMinutes > 0, "minutes counted")
+}
+
+// MARK: - Sample folder (build 48)
+
+test("samples: one folder, 3 decks, seeded once, not counted as own decks") {
+    let lib = LibraryViewModel()
+    check(lib.seedSamplesIfNeeded(folderName: "Ukázkové knihovny"), "seeded on first launch")
+    check(lib.folders.count == 1 && lib.folders[0].id == SampleLibrary.folderID, "one sample folder")
+    check(lib.decks(inFolder: SampleLibrary.folderID).count == 3, "three decks in it")
+    check(lib.decks.allSatisfy { $0.cards.count >= 10 }, "each has cards")
+    check(lib.customDeckCount == 0, "samples don't use up the free deck")
+    check(!lib.seedSamplesIfNeeded(folderName: "x"), "second call does nothing")
+    let again = LibraryViewModel()
+    check(!again.seedSamplesIfNeeded(folderName: "x") && again.decks.count == 3, "relaunch: kept, not duplicated")
+}
+
+test("samples: ids are stable across devices") {
+    let a = SampleLibrary.content(folderName: "A"), b = SampleLibrary.content(folderName: "B")
+    check(a.decks.map { $0.id } == b.decks.map { $0.id }, "deck ids identical")
+    check(a.decks[0].cards.map { $0.id } == b.decks[0].cards.map { $0.id }, "card ids identical")
+    check(Set(a.decks.flatMap { $0.cards.map { $0.id } }).count == a.decks.reduce(0) { $0 + $1.cards.count }, "card ids unique")
+}
+
+test("samples: survive launch cleanup (unlike the old starter decks)") {
+    let lib = LibraryViewModel()
+    lib.seedSamplesIfNeeded(folderName: "S")
+    let again = LibraryViewModel()
+    check(again.decks.count == 3 && again.folders.count == 1, "still there after relaunch")
+}
+
+test("samples: deleting the folder is permanent, also against iCloud") {
+    let lib = LibraryViewModel()
+    lib.seedSamplesIfNeeded(folderName: "S")
+    let snapshot = (lib.decks, lib.folders)
+    lib.deleteFolder(id: SampleLibrary.folderID)
+    check(lib.decks.isEmpty && lib.folders.isEmpty, "gone")
+    // Another device still has them and they reach us through iCloud.
+    #if !canImport(Darwin)
+    UserDefaults.standard.set(true, forKey: "ms_userTouched")
+    UserDefaults.standard.set(100.0, forKey: "ms_syncDate")
+    let kvs = NSUbiquitousKeyValueStore.default
+    kvs.set(try! JSONEncoder().encode(snapshot.0), forKey: "ms_decks")
+    kvs.set(try! JSONEncoder().encode(snapshot.1), forKey: "ms_folders")
+    kvs.set(200.0, forKey: "ms_syncDate")
+    #endif
+    UserDefaults.standard.removeObject(forKey: "ms_samplesSeeded")   // even a lost flag must not re-seed
+    let again = LibraryViewModel()
+    again.seedSamplesIfNeeded(folderName: "S")
+    check(again.decks.isEmpty && again.folders.isEmpty, "not back: \(again.decks.map { $0.name })")
+}
+
+test("samples: deleting one sample deck keeps the other two") {
+    let lib = LibraryViewModel()
+    lib.seedSamplesIfNeeded(folderName: "S")
+    lib.deleteDeck(id: SampleLibrary.deckID(1))
+    let again = LibraryViewModel()
+    check(again.decks.count == 2 && !again.decks.contains { $0.id == SampleLibrary.deckID(1) }, "two left")
+}
+
+// MARK: - Study batch (build 48)
+
+test("batch: with 5 words at a time only the first 5 appear until one is learned") {
+    let d = Deck(name: "B", cards: cards(12))
+    let vm = StudyViewModel(deck: d, config: StudyConfig(mode: .show, direction: .frontToBack,
+                                                         order: .ascending, sectionSize: 5, requiredCorrect: 3))
+    let firstFive = Set(d.cards.prefix(5).map { $0.id })
+    var seen = Set<UUID>()
+    // Answer wrong a few times: nothing completes, so no new word may join.
+    for _ in 0..<12 {
+        guard let item = vm.currentItem else { break }
+        seen.insert(item.card.id)
+        vm.submitShow(knows: false); vm.advanceAfterResult()
+    }
+    check(seen.isSubset(of: firstFive), "only the first 5 words in play")
+    check(seen.count == 5, "all 5 of them take turns, saw \(seen.count)")
+    runSession(vm) { _, _ in true }
+    check(vm.isSessionFinished && abs(vm.progress - 1) < 0.0001, "all 12 learned in the end")
 }
 
 // MARK: - Pro gate

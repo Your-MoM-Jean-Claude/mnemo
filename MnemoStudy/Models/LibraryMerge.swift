@@ -49,6 +49,91 @@ struct LibrarySnapshot {
 /// * "Wrong answers" decks without a live parent are dropped — including the
 ///   hidden temp-of-temp decks that studying a temp deck used to create.
 /// * Stats of decks that no longer exist are dropped.
+/// One small folder of sample decks, offered once per Apple ID (build 48).
+///
+/// Ids are fixed, so the same sample deck on two devices is one deck to the
+/// iCloud merge, not two. Deleting a sample deck or the folder records a
+/// tombstone (synced), and `LibraryCleanup` drops tombstoned samples from every
+/// snapshot — otherwise another device still holding them would bring them
+/// back, which is exactly the complaint about the old starter decks.
+enum SampleLibrary {
+    static let folderID = UUID(uuidString: "5A3D1E00-0000-4000-8000-0000000000F0")!
+
+    struct Source { let index: Int; let name: String; let text: String }
+
+    static let sources: [Source] = [
+        Source(index: 1, name: "Angličtina · pozdravy", text: """
+        ahoj / čau - hi / hello
+        sbohem - bye / goodbye
+        měj se - take care
+        díky / děkuji - thanks / thank you
+        prosím - please
+        promiň - sorry
+        promiňte / s dovolením - excuse me
+        žádný problém - no problem
+        není zač - you're welcome
+        jasně - sure
+        dobře - okay
+        samozřejmě - of course
+        přesně - exactly
+        možná - maybe
+        pravděpodobně - probably
+        """),
+        Source(index: 2, name: "Angličtina · fráze", text: """
+        Co je nového? - what's up?
+        Jak se máš? - how's it going?
+        Dlouho jsme se neviděli - long time no see
+        Nevadí - never mind
+        Vážně? - for real?
+        No tak! - come on!
+        Moment - hang on / hold on
+        To je super - that's cool
+        Moje chyba - my bad
+        Abych byl upřímný - to be honest
+        Aspoň - at least
+        Mimochodem - by the way
+        Jen do toho - go ahead
+        """),
+        Source(index: 3, name: "Español → English", text: """
+        hola - hi / hello
+        adiós - bye / goodbye
+        gracias - thanks / thank you
+        por favor - please
+        lo siento - sorry
+        de nada - you're welcome
+        claro - sure
+        está bien - alright
+        por supuesto - of course
+        quizás / tal vez - maybe
+        """),
+    ]
+
+    static func deckID(_ i: Int) -> UUID {
+        UUID(uuidString: String(format: "5A3D1E00-0000-4000-8000-%012lX", i))!
+    }
+    static func cardID(deck i: Int, card j: Int) -> UUID {
+        UUID(uuidString: String(format: "5A3D1E00-0000-4000-8001-%04lX%08lX", i, j))!
+    }
+    static var deckIDs: Set<UUID> { Set(sources.map { deckID($0.index) }) }
+    static var allIDs: Set<UUID> { deckIDs.union([folderID]) }
+
+    static func content(folderName: String, colorIndex: Int = 0) -> (folder: DeckFolder, decks: [Deck]) {
+        let folder = DeckFolder(id: folderID, name: folderName, sortOrder: 0, colorIndex: colorIndex)
+        let decks: [Deck] = sources.map { s in
+            let parsed = (try? FileParser.parse(text: s.text)) ?? []
+            let cards = parsed.enumerated().map { j, c in
+                Card(id: cardID(deck: s.index, card: j), front: c.front, back: c.back)
+            }
+            var d = Deck(id: deckID(s.index), name: s.name, cards: cards)
+            d.folderID  = folderID
+            d.isBundled = true          // not counted against the free deck limit
+            d.sortOrder = s.index
+            return d
+        }
+        return (folder, decks)
+    }
+}
+
 enum LibraryCleanup {
     static let starterFolderNames: Set<String> = ["CZ → AJ", "ES → AJ", "FR → AJ", "DE → AJ", "ZH → AJ"]
 
@@ -56,13 +141,20 @@ enum LibraryCleanup {
     /// user's own; the seed created all of a deck's cards at once.
     static let ownCardGrace: TimeInterval = 120
 
-    static func clean(_ snap: LibrarySnapshot) -> (snapshot: LibrarySnapshot, changed: Bool) {
+    static func clean(_ snap: LibrarySnapshot,
+                      sampleTombstones: Set<UUID> = []) -> (snapshot: LibrarySnapshot, changed: Bool) {
         var s = snap
 
-        // 1. starter decks
+        // 0. sample decks / folder the user deleted
+        s.decks.removeAll { sampleTombstones.contains($0.id) }
+        s.folders.removeAll { sampleTombstones.contains($0.id) }
+
+        // 1. legacy starter decks (build 41–46). The new sample decks are also
+        //    flagged isBundled but carry fixed ids and are left alone.
+        let samples = SampleLibrary.deckIDs
         var kept: [Deck] = []
         for var d in s.decks {
-            guard d.isBundled else { kept.append(d); continue }
+            guard d.isBundled, !samples.contains(d.id) else { kept.append(d); continue }
             let hasOwnCards = d.cards.contains { $0.createdAt.timeIntervalSince(d.createdAt) > ownCardGrace }
             if hasOwnCards {
                 d.isBundled = false

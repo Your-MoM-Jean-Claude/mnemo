@@ -247,6 +247,47 @@ extension AppLanguage {
     var editorFolder: String         { t("Folder", "Složka", "Carpeta") }
     var resultsCorrect: String       { t("Correct", "Správně", "Correctas") }
 
+    // MARK: - Study setup (build 48)
+    var studyHowTitle: String        { t("How you'll learn", "Jak se budete učit", "Cómo aprenderás") }
+    var studyBatchTitle: String      { t("Words at a time", "Slovíček naráz", "Palabras a la vez") }
+    var studyBatchHint: String {
+        t("They take turns. When one is learned, the next word from the deck joins in. Minimum 5.",
+          "Střídají se mezi sebou. Když se jedno naučíte, přidá se další z knihovny. Minimum je 5.",
+          "Se van turnando. Cuando aprendes una, entra la siguiente del mazo. Mínimo 5.")
+    }
+    func studyBatchSmallDeck(_ n: Int) -> String {
+        t("This deck has only \(n) cards, so all of them are in play.",
+          "Knihovna má jen \(n) kartiček, takže se procvičují všechny naráz.",
+          "Este mazo solo tiene \(n) tarjetas, así que todas entran a la vez.")
+    }
+    var studyRepeatTitle: String {
+        t("Correct answers before a word moves on",
+          "Kolikrát správně, než slovíčko odejde",
+          "Aciertos antes de que una palabra salga")
+    }
+    var studyRepeatHint: String {
+        t("A mistake starts that word's count again from zero.",
+          "Chyba vrací počítání toho slovíčka zpět na nulu.",
+          "Un error reinicia el contador de esa palabra.")
+    }
+    func studySummary(batch: Int, required: Int, total: Int) -> String {
+        let times: String
+        switch self {
+        case .cs: times = required == 1 ? "jednou" : "\(required)× za sebou"
+        case .es: times = required == 1 ? "una vez" : "\(required) veces seguidas"
+        case .en: times = required == 1 ? "once" : "\(required) times in a row"
+        }
+        let csWords: String = {
+            if batch == 1 { return "Ve hře je 1 slovíčko" }
+            if batch < 5 { return "Ve hře jsou vždy \(batch) slovíčka" }
+            return "Ve hře je vždy \(batch) slovíček"
+        }()
+        return t("\(batch) words are in play and take turns. A word leaves once you answer it \(times); the next one takes its place until you've been through all \(total).",
+                 "\(csWords) a střídají se. Slovíčko odejde, až ho zodpovíte správně \(times); jeho místo zaujme další, dokud neprojdete všech \(total).",
+                 "Hay \(batch) palabras en juego que se van turnando. Una palabra sale cuando la aciertas \(times); entra la siguiente hasta completar las \(total).")
+    }
+    var sampleFolderName: String     { t("Sample decks", "Ukázkové knihovny", "Mazos de ejemplo") }
+
     // MARK: - Paywall states
     var paywallLoading: String       { t("Loading price…", "Načítám cenu…", "Cargando precio…") }
     var paywallUnavailable: String {
