@@ -307,6 +307,8 @@ extension AppLanguage {
     // MARK: - Statistics
     var statsLast7Days: String { t("Last 7 days", "Posledních 7 dní", "Últimos 7 días") }
 
+    // MARK: - Tabs (info + feedback)
+    var tabInfo: String              { t("Info",     "Info",       "Info") }
     var tabFeedback: String          { t("Feedback", "Zpětná vazba","Opiniones") }
 
     // MARK: - Feedback
