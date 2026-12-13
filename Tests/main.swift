@@ -650,6 +650,64 @@ test("batch: with 5 words at a time only the first 5 appear until one is learned
     check(vm.isSessionFinished && abs(vm.progress - 1) < 0.0001, "all 12 learned in the end")
 }
 
+// MARK: - Study setup rules (build 48)
+
+test("setup: normal deck — stored values used, clamped to 5…20 and 1…5") {
+    var s = StudySetup(cardCount: 40, storedBatch: 7, storedRequired: 2, storedMode: .typing)
+    check(s.batch == 7 && s.required == 2, "7 words, 2×")
+    check(s.batchFloor == 5 && s.batchCeiling == 20, "range 5…20")
+    s.storedBatch = 3;  check(s.batch == 5, "below minimum → 5")
+    s.storedBatch = 99; check(s.batch == 20, "above maximum → 20")
+    s.storedRequired = 0; check(s.required == 1, "required floor 1")
+    s.storedRequired = 9; check(s.required == 5, "required ceiling 5")
+}
+
+test("setup: deck smaller than 20 caps the batch at its size") {
+    let s = StudySetup(cardCount: 12, storedBatch: 20, storedRequired: 2, storedMode: .typing)
+    check(s.batch == 12 && s.batchCeiling == 12 && !s.isSmallDeck, "12 of 12")
+}
+
+test("setup: decks under 5 cards study all of them, nothing adjustable") {
+    for n in 1...4 {
+        let s = StudySetup(cardCount: n, storedBatch: 7, storedRequired: 2, storedMode: .typing)
+        check(s.batch == n && s.batchFloor == n && s.batchCeiling == n && s.isSmallDeck, "\(n) cards → batch \(n)")
+    }
+    let five = StudySetup(cardCount: 5, storedBatch: 7, storedRequired: 2, storedMode: .typing)
+    check(five.batch == 5 && !five.isSmallDeck, "exactly 5 cards → 5")
+}
+
+test("setup: quiz falls back to typing under 4 cards without forgetting the choice") {
+    let small = StudySetup(cardCount: 3, storedBatch: 7, storedRequired: 2, storedMode: .quiz)
+    check(!small.quizAvailable && small.mode == .typing, "3 cards: typing used")
+    check(small.storedMode == .quiz, "remembered choice untouched")
+    let big = StudySetup(cardCount: 4, storedBatch: 7, storedRequired: 2, storedMode: .quiz)
+    check(big.quizAvailable && big.mode == .quiz, "4 cards: quiz")
+}
+
+test("setup → session: every deck size and setting finishes with the right answer count") {
+    for n in [1, 3, 4, 5, 6, 12, 25] {
+        for req in 1...5 {
+            for stored in [5, 7, 20] {
+                let s = StudySetup(cardCount: n, storedBatch: stored, storedRequired: req, storedMode: .show)
+                let d = Deck(name: "S", cards: cards(n))
+                let vm = StudyViewModel(deck: d, config: s.config(direction: .random, order: .random))
+                let steps = runSession(vm) { _, _ in true }
+                check(vm.isSessionFinished && steps == n * req,
+                      "n=\(n) req=\(req) batch=\(stored): \(steps) answers, expected \(n * req)")
+            }
+        }
+    }
+}
+
+test("setup → session: a mistake resets that word's count") {
+    let d = Deck(name: "S", cards: cards(5))
+    let vm = StudyViewModel(deck: d, config: StudySetup(cardCount: 5, storedBatch: 5, storedRequired: 2,
+                                                       storedMode: .show).config(direction: .frontToBack, order: .ascending))
+    // first answer wrong, everything else right → exactly one extra round for that word: 5×2 + 1
+    let steps = runSession(vm) { step, _ in step != 0 }
+    check(steps == 11, "11 answers, got \(steps)")
+}
+
 // MARK: - Pro gate
 
 test("gate: trial → free tier → purchase") {

@@ -31,6 +31,37 @@ struct StudyConfig: Identifiable {
     var requiredCorrect: Int = 2     // 1–5
 }
 
+// MARK: - Study setup rules (what the setup screen offers and what it starts)
+
+/// Pure rules behind StudySettingsView, kept out of the view so they can be
+/// tested: the stored choices are remembered across decks, so they have to be
+/// clamped to whatever the current deck allows — without overwriting them.
+struct StudySetup: Equatable {
+    static let minBatch = 5
+    static let maxBatch = 20
+    static let requiredRange = 1...5
+    static let quizMinCards = 4
+
+    var cardCount: Int
+    var storedBatch: Int
+    var storedRequired: Int
+    var storedMode: StudyMode
+
+    /// 5, or the whole deck when it is smaller.
+    var batchFloor: Int { min(Self.minBatch, cardCount) }
+    var batchCeiling: Int { max(batchFloor, min(Self.maxBatch, cardCount)) }
+    var batch: Int { min(max(storedBatch, batchFloor), batchCeiling) }
+    var required: Int { min(max(storedRequired, Self.requiredRange.lowerBound), Self.requiredRange.upperBound) }
+    var quizAvailable: Bool { cardCount >= Self.quizMinCards }
+    var mode: StudyMode { !quizAvailable && storedMode == .quiz ? .typing : storedMode }
+    var isSmallDeck: Bool { cardCount < Self.minBatch }
+
+    func config(direction: StudyDirection, order: CardOrder) -> StudyConfig {
+        StudyConfig(mode: mode, direction: direction, order: order,
+                    sectionSize: batch, requiredCorrect: required)
+    }
+}
+
 // MARK: - Active session item
 
 struct SessionItem {

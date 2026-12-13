@@ -20,20 +20,23 @@ struct StudySettingsView: View {
 
     var lang: AppLanguage { settings.language }
 
-    static let minBatch = 5
-    static let maxBatch = 20
-
     private var cardCount: Int { deck.cards.count }
-    /// Lowest batch the deck allows: 5, or the whole deck if it is smaller.
-    private var batchFloor: Int { min(Self.minBatch, cardCount) }
-    private var batchCeiling: Int { max(batchFloor, min(Self.maxBatch, cardCount)) }
-    /// What will actually be used, whatever is stored.
-    private var effectiveBatch: Int { min(max(batch, batchFloor), batchCeiling) }
-    private var effectiveRequired: Int { min(max(requiredCorrect, 1), 5) }
+    private var setup: StudySetup {
+        StudySetup(cardCount: cardCount, storedBatch: batch,
+                   storedRequired: requiredCorrect, storedMode: mode)
+    }
+    private var batchFloor: Int { setup.batchFloor }
+    private var batchCeiling: Int { setup.batchCeiling }
+    private var effectiveBatch: Int { setup.batch }
+    private var effectiveRequired: Int { setup.required }
+    private var quizDisabled: Bool { !setup.quizAvailable }
+    private var effectiveMode: StudyMode { setup.mode }
 
-    // Quiz requires minimum 4 cards
-    private var quizDisabled: Bool { cardCount < 4 }
-    private var effectiveMode: StudyMode { quizDisabled && mode == .quiz ? .typing : mode }
+    /// Shows the mode actually used; a small deck must not overwrite the
+    /// remembered "quiz" choice for every other deck.
+    private var modeBinding: Binding<StudyMode> {
+        Binding(get: { effectiveMode }, set: { mode = $0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -61,7 +64,7 @@ struct StudySettingsView: View {
                                                   range: batchFloor...batchCeiling,
                                                   color: .mnemoGreenBright) { batch = $0 }
                                 }
-                                Text(cardCount < Self.minBatch
+                                Text(setup.isSmallDeck
                                      ? lang.studyBatchSmallDeck(cardCount)
                                      : lang.studyBatchHint)
                                     .font(.system(size: 13, design: .rounded))
@@ -122,7 +125,7 @@ struct StudySettingsView: View {
                             // `.disabled` on a Picker item does nothing in the
                             // segmented style, so the quiz segment is dropped
                             // for decks with fewer than 4 cards.
-                            Picker(lang.settingsMode, selection: $mode) {
+                            Picker(lang.settingsMode, selection: modeBinding) {
                                 Text(lang.settingsModeTyping).tag(StudyMode.typing)
                                 Text(lang.settingsModeShow).tag(StudyMode.show)
                                 if !quizDisabled {
@@ -157,10 +160,7 @@ struct StudySettingsView: View {
                         }
 
                         PrimaryButton(title: lang.settingsStart, icon: "play.fill") {
-                            studyConfig = StudyConfig(
-                                mode: effectiveMode, direction: direction, order: order,
-                                sectionSize: effectiveBatch,
-                                requiredCorrect: effectiveRequired)
+                            studyConfig = setup.config(direction: direction, order: order)
                         }
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -183,9 +183,6 @@ struct StudySettingsView: View {
                     .environmentObject(library)
                     .environmentObject(settings)
             }
-        }
-        .onAppear {
-            if quizDisabled && mode == .quiz { mode = .typing }
         }
     }
 
