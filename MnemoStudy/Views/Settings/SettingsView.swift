@@ -149,6 +149,38 @@ struct SettingsView: View {
                                 }
                                 Text(lang.settingsSRSDesc)
                                     .font(.caption).foregroundStyle(.secondary)
+
+                                if settings.settings.srsEnabled && settings.hasPro {
+                                    Divider().overlay(Color.white.opacity(0.08))
+                                    HStack {
+                                        Text(lang.settingsNewPerDay)
+                                            .font(.subheadline).foregroundStyle(.white)
+                                        Spacer()
+                                        NumberStepper(value: settings.settings.newCardsPerDay,
+                                                      range: AppSettings.newCardsRange,
+                                                      color: .mnemoGreenBright) {
+                                            settings.settings.newCardsPerDay = $0
+                                        }
+                                    }
+                                    Text(lang.settingsNewPerDayHint)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+
+                        settingsCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Label(lang.settingsAccents, systemImage: "character.cursor.ibeam")
+                                        .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
+                                    Spacer()
+                                    Toggle("", isOn: Binding(
+                                        get: { settings.settings.accentTolerant },
+                                        set: { settings.settings.accentTolerant = $0 }))
+                                        .tint(.mnemoGreen)
+                                }
+                                Text(lang.settingsAccentsDesc)
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
 

@@ -376,6 +376,7 @@ struct AnswerFeedbackOverlay: View {
     var correctText: String
     var userAnswer: String = ""
     var lang: AppLanguage
+    var accentSlip: Bool = false
 
     private var feedbackColor: Color {
         isCorrect
@@ -422,6 +423,18 @@ struct AnswerFeedbackOverlay: View {
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
+
+                    if isCorrect && accentSlip {
+                        VStack(spacing: 2) {
+                            Label(lang.studyAccentSlip, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Color.mnemoGold)
+                            Text(userAnswer)
+                                .font(.system(size: 16, weight: .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.top, 6)
+                    }
 
                     if showUserAnswer {
                         VStack(spacing: 2) {

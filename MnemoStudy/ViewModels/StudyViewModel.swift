@@ -6,6 +6,8 @@ class StudyViewModel: ObservableObject {
     @Published var isSessionFinished: Bool = false
     @Published var showResult: Bool = false     // inline answer reveal
     @Published var lastAnswerCorrect: Bool = false
+    /// Last typed answer was accepted only thanks to accent tolerance.
+    @Published var lastAnswerAccentSlip: Bool = false
 
     private(set) var config: StudyConfig
     private(set) var deck: Deck
@@ -27,12 +29,19 @@ class StudyViewModel: ObservableObject {
 
     private let srsEnabled: Bool
     private let cardStats: [UUID: CardStats]
+    /// SRS deck study: only due cards + this many new ones per day. nil = all
+    /// cards (daily review, "practise whole deck").
+    private let newCardLimit: Int?
+    /// Cards this session contains (whole deck unless SRS narrowed it).
+    private(set) var sessionCardCount: Int = 0
 
-    init(deck: Deck, config: StudyConfig, srsEnabled: Bool = false, cardStats: [UUID: CardStats] = [:]) {
-        self.deck       = deck
-        self.config     = config
-        self.srsEnabled = srsEnabled
-        self.cardStats  = cardStats
+    init(deck: Deck, config: StudyConfig, srsEnabled: Bool = false,
+         cardStats: [UUID: CardStats] = [:], newCardLimit: Int? = nil) {
+        self.deck         = deck
+        self.config       = config
+        self.srsEnabled   = srsEnabled
+        self.cardStats    = cardStats
+        self.newCardLimit = newCardLimit
         buildQueue()
     }
 
@@ -42,7 +51,9 @@ class StudyViewModel: ObservableObject {
         startTime = Date()
         var cards = deck.cards
 
-        if srsEnabled {
+        if srsEnabled, let limit = newCardLimit {
+            cards = SRSQueue.build(cards: cards, stats: cardStats, newLimit: limit).cards
+        } else if srsEnabled {
             // SRS is the primary selector: most-overdue and new cards first.
             // New cards (no due date) sort first (treated as .distantPast).
             cards.sort { a, b in
@@ -58,6 +69,7 @@ class StudyViewModel: ObservableObject {
             }
         }
 
+        sessionCardCount = cards.count
         pendingCards = Array(cards.dropFirst(config.sectionSize))
         let initial  = Array(cards.prefix(config.sectionSize))
         queue = initial.map { makeItem($0) }
@@ -157,18 +169,21 @@ class StudyViewModel: ObservableObject {
 
     func submitTyping(_ input: String) {
         guard let item = currentItem else { return }
-        let correct = resolveAnswer(item: item, userInput: input, choice: nil)
-        handleResult(item: item, correct: correct)
+        let match = item.card.check(input, reversed: reversed(item), accentTolerant: config.accentTolerant)
+        handleResult(item: item, correct: match.isCorrect)
+        lastAnswerAccentSlip = match == .accentSlip
     }
 
     func submitShow(knows: Bool) {
         guard let item = currentItem else { return }
+        lastAnswerAccentSlip = false
         handleResult(item: item, correct: knows)
     }
 
     func submitQuiz(choice: String) {
         guard let item = currentItem else { return }
         let correct = resolveAnswer(item: item, userInput: nil, choice: choice)
+        lastAnswerAccentSlip = false
         handleResult(item: item, correct: correct)
     }
 
@@ -294,12 +309,11 @@ class StudyViewModel: ObservableObject {
     }
 
     var progress: Double {
-        let total = deck.cards.count
-        guard total > 0 else { return 0 }
-        return Double(completedCount) / Double(total)
+        guard sessionCardCount > 0 else { return 0 }
+        return Double(completedCount) / Double(sessionCardCount)
     }
 
-    var completedOfTotal: String { "\(completedCount) / \(deck.cards.count)" }
+    var completedOfTotal: String { "\(completedCount) / \(sessionCardCount)" }
 
     /// Whether anything was actually answered. An early exit is worth recording
     /// on its own merit — the old condition saved a partial session only if it

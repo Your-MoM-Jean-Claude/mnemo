@@ -70,6 +70,11 @@ struct AppSettings: Codable {
     var dailyGoalMinutes: Int = 15
     var notifications: [NotificationTime] = []
     var srsEnabled: Bool = false
+    /// SRS: how many never-seen cards one deck introduces per day.
+    var newCardsPerDay: Int = 15
+    static let newCardsRange = 5...50
+    /// Typing: accept an answer whose only fault is accents ("kvetinac").
+    var accentTolerant: Bool = true
     /// Retained only so blobs written by builds ≤44 keep round-tripping. The
     /// access model is session-based (see SettingsViewModel.inTrial) and no
     /// longer reads this.
@@ -90,6 +95,8 @@ struct AppSettings: Codable {
         notifications     = try c.decodeIfPresent([Failable<NotificationTime>].self, forKey: .notifications)?
                                 .compactMap { $0.value } ?? []
         srsEnabled        = try c.decodeIfPresent(Bool.self, forKey: .srsEnabled) ?? false
+        newCardsPerDay    = try c.decodeIfPresent(Int.self, forKey: .newCardsPerDay) ?? 15
+        accentTolerant    = try c.decodeIfPresent(Bool.self, forKey: .accentTolerant) ?? true
         trialStartDate    = try c.decodeIfPresent(Date.self, forKey: .trialStartDate) ?? Date()
         hasSeenOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasSeenOnboarding) ?? false
         tempoProfile      = try c.decodeIfPresent(UserTempoProfile.self, forKey: .tempoProfile) ?? UserTempoProfile()

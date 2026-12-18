@@ -26,12 +26,14 @@ struct StudyView: View {
     var lang: AppLanguage { settings.language }
 
     init(deck: Deck, config: StudyConfig, srsEnabled: Bool = false,
-         cardStats: [UUID: CardStats] = [:], reviewOrigins: [UUID: UUID]? = nil) {
+         cardStats: [UUID: CardStats] = [:], reviewOrigins: [UUID: UUID]? = nil,
+         newCardLimit: Int? = nil) {
         self.deck          = deck
         self.config        = config
         self.reviewOrigins = reviewOrigins
         _vm = StateObject(wrappedValue: StudyViewModel(deck: deck, config: config,
-                                                       srsEnabled: srsEnabled, cardStats: cardStats))
+                                                       srsEnabled: srsEnabled, cardStats: cardStats,
+                                                       newCardLimit: newCardLimit))
     }
 
     private func save(_ result: SessionResult) {
@@ -107,7 +109,8 @@ struct StudyView: View {
                                 questionText: vm.currentFront,
                                 correctText: vm.currentBack,
                                 userAnswer: lastUserAnswer,
-                                lang: lang)
+                                lang: lang,
+                                accentSlip: vm.lastAnswerAccentSlip)
                             .allowsHitTesting(false)
                         }
                     }

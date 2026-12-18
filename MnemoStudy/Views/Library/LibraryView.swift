@@ -344,7 +344,8 @@ struct LibraryView: View {
             }
         }
         let config = StudyConfig(mode: .typing, direction: .frontToBack, order: .random,
-                                 sectionSize: deck.cards.count, requiredCorrect: 1)
+                                 sectionSize: deck.cards.count, requiredCorrect: 1,
+                                 accentTolerant: settings.settings.accentTolerant)
         reviewSession = ReviewSession(deck: deck, config: config, origins: origins, stats: stats)
     }
 }

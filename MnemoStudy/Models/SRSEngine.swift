@@ -84,3 +84,40 @@ struct SRSEngine {
         }
     }
 }
+
+/// What an SRS session of one deck contains: the cards due today (most overdue
+/// first) plus a limited number of never-scheduled cards. Without the limit a
+/// session ran through the whole deck — 500 cards for a 500-card deck.
+struct SRSQueue: Equatable {
+    var due: [Card]
+    var new: [Card]
+    var newLeftToday: Int
+    /// Earliest future due date, for "next review" when nothing is due.
+    var nextDue: Date?
+
+    var cards: [Card] { due + new }
+    var isEmpty: Bool { due.isEmpty && new.isEmpty }
+
+    static func introducedToday(_ stats: [UUID: CardStats], now: Date = Date()) -> Int {
+        let cal = Calendar.current
+        return stats.values.filter { $0.srsIntroduced.map { cal.isDate($0, inSameDayAs: now) } ?? false }.count
+    }
+
+    static func build(cards: [Card], stats: [UUID: CardStats], newLimit: Int, now: Date = Date()) -> SRSQueue {
+        var due: [(Card, Date)] = []
+        var new: [Card] = []
+        var next: Date?
+        for c in cards {
+            if let d = stats[c.id]?.srsDueDate {
+                if d <= now { due.append((c, d)) }
+                else if next == nil || d < next! { next = d }
+            } else {
+                new.append(c)            // deck order: cards are introduced as written
+            }
+        }
+        let left = max(0, newLimit - introducedToday(stats, now: now))
+        return SRSQueue(due: due.sorted { $0.1 < $1.1 }.map { $0.0 },
+                        new: Array(new.prefix(left)),
+                        newLeftToday: left, nextDue: next)
+    }
+}

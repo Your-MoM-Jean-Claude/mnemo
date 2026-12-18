@@ -29,6 +29,7 @@ struct StudyConfig: Identifiable {
     var order: CardOrder = .random
     var sectionSize: Int = 10        // 2–20
     var requiredCorrect: Int = 2     // 1–5
+    var accentTolerant: Bool = true  // "kvetinac" accepted for "květináč" (typing)
 }
 
 // MARK: - Study setup rules (what the setup screen offers and what it starts)
@@ -56,9 +57,9 @@ struct StudySetup: Equatable {
     var mode: StudyMode { !quizAvailable && storedMode == .quiz ? .typing : storedMode }
     var isSmallDeck: Bool { cardCount < Self.minBatch }
 
-    func config(direction: StudyDirection, order: CardOrder) -> StudyConfig {
+    func config(direction: StudyDirection, order: CardOrder, accentTolerant: Bool = true) -> StudyConfig {
         StudyConfig(mode: mode, direction: direction, order: order,
-                    sectionSize: batch, requiredCorrect: required)
+                    sectionSize: batch, requiredCorrect: required, accentTolerant: accentTolerant)
     }
 }
 
@@ -131,6 +132,9 @@ struct CardStats: Codable {
     var srsInterval: Int = 1          // days
     var srsDueDate: Date?
     var srsEaseFactor: Double = 2.5
+    /// When SRS scheduled this card for the first time — drives the daily
+    /// new-card limit.
+    var srsIntroduced: Date?
 
     init() {}
 
@@ -143,6 +147,7 @@ struct CardStats: Codable {
         srsInterval        = try c.decodeIfPresent(Int.self, forKey: .srsInterval) ?? 1
         srsDueDate         = try c.decodeIfPresent(Date.self, forKey: .srsDueDate)
         srsEaseFactor      = try c.decodeIfPresent(Double.self, forKey: .srsEaseFactor) ?? 2.5
+        srsIntroduced      = try c.decodeIfPresent(Date.self, forKey: .srsIntroduced)
     }
 
     var accuracy: Double {

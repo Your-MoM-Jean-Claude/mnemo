@@ -118,6 +118,40 @@ extension AppLanguage {
     var studyWrong: String           { t("Wrong",            "Špatně",            "Incorrecto") }
     var studyCorrectAnswer: String   { t("Correct answer:",  "Správná odpověď:",  "Respuesta correcta:") }
     var studyYourAnswer: String      { t("Your answer:",     "Tvoje odpověď:",    "Tu respuesta:") }
+    var studyAccentSlip: String      { t("Watch the accents", "Pozor na diakritiku", "Ojo con las tildes") }
+
+    // MARK: - SRS daily queue / answer checking settings
+    var srsTodayTitle: String        { t("Today (SRS)", "Dnes podle SRS", "Hoy (SRS)") }
+    func srsToday(due: Int, new: Int) -> String {
+        t("\(due) to review · \(new) new", "\(due) k opakování · \(new) nových", "\(due) para repasar · \(new) nuevas")
+    }
+    func srsNothingDue(inDays: Int?) -> String {
+        guard let d = inDays else {
+            return t("All done for today.", "Na dnes hotovo.", "Todo listo por hoy.")
+        }
+        let cs = d == 1 ? "zítra" : (d < 5 ? "za \(d) dny" : "za \(d) dní")
+        let en = d == 1 ? "tomorrow" : "in \(d) days"
+        let es = d == 1 ? "mañana" : "en \(d) días"
+        return t("All done for today. Next review \(en).", "Na dnes hotovo. Další opakování \(cs).", "Todo listo por hoy. Próximo repaso \(es).")
+    }
+    var srsPracticeAll: String       { t("Practise the whole deck", "Procvičit celý balíček", "Practicar todo el mazo") }
+    var srsPracticeAllHint: String   {
+        t("Cards that aren't due keep their schedule — unless you get them wrong.",
+          "Karty, které ještě nejsou na řadě, si plán ponechají — pokud je nezodpovíte špatně.",
+          "Las tarjetas que no tocan mantienen su plan, salvo que falles.")
+    }
+    var settingsNewPerDay: String    { t("New cards per day", "Nových karet denně", "Tarjetas nuevas al día") }
+    var settingsNewPerDayHint: String {
+        t("Per deck. Fewer new cards = fewer reviews piling up later.",
+          "Na balíček. Méně nových karet = méně opakování, která se později nahromadí.",
+          "Por mazo. Menos nuevas = menos repasos acumulados después.")
+    }
+    var settingsAccents: String      { t("Forgive missing accents", "Tolerovat diakritiku", "Perdonar tildes") }
+    var settingsAccentsDesc: String  {
+        t("“kvetinac” counts for “květináč”. You'll still see the correct spelling.",
+          "„kvetinac“ se uzná za „květináč“. Správný tvar se vždy ukáže.",
+          "“cafe” cuenta como “café”. Siempre verás la forma correcta.")
+    }
     var studyFinish: String          { t("Finish",           "Dokončit",          "Finalizar") }
     var studyReveal: String          { t("Reveal answer",    "Odkrýt odpověď",    "Revelar respuesta") }
 
@@ -524,9 +558,9 @@ extension AppLanguage {
 
     var infoAnswersTitle: String     { t("How answers are checked", "Jak se kontrolují odpovědi", "Cómo se revisan las respuestas") }
     var infoAnswersBody: String      {
-        t("Answers are case-insensitive: 'Hello', 'hello' and 'HELLO' all count.\n\nMultiple correct answers — separate them with a slash:\n  hello - ahoj / čau\nNow either 'ahoj' OR 'čau' is accepted.\n\nLeading/trailing spaces are ignored. You must type one full alternative exactly (no partial matches).",
-          "Na velikosti písmen nezáleží: „Ahoj“, „ahoj“ i „AHOJ“ se počítají.\n\nVíce správných odpovědí — oddělte je lomítkem:\n  hello - ahoj / čau\nUznají se „ahoj“ NEBO „čau“.\n\nMezery na začátku a konci se ignorují. Musíte napsat přesně jednu celou variantu (ne částečnou shodu).",
-          "No distingue mayúsculas: 'Hola', 'hola' y 'HOLA' valen.\n\nVarias respuestas correctas — sepáralas con una barra:\n  hello - hola / buenas\nSe acepta 'hola' O 'buenas'.\n\nLos espacios al inicio/final se ignoran. Debes escribir una alternativa completa exacta (sin coincidencias parciales).")
+        t("Answers are case-insensitive: 'Hello', 'hello' and 'HELLO' all count.\n\nMultiple correct answers — separate them with a slash:\n  hello - ahoj / čau\nNow either 'ahoj' OR 'čau' is accepted.\n\nLeading/trailing spaces are ignored. You must type one full alternative exactly (no partial matches). Missing accents are forgiven unless you turn that off in Settings — the correct spelling is always shown.",
+          "Na velikosti písmen nezáleží: „Ahoj“, „ahoj“ i „AHOJ“ se počítají.\n\nVíce správných odpovědí — oddělte je lomítkem:\n  hello - ahoj / čau\nUznají se „ahoj“ NEBO „čau“.\n\nMezery na začátku a konci se ignorují. Musíte napsat přesně jednu celou variantu (ne částečnou shodu). Chybějící diakritika se toleruje, pokud to nevypnete v Nastavení — správný tvar se vždy ukáže.",
+          "No distingue mayúsculas: 'Hola', 'hola' y 'HOLA' valen.\n\nVarias respuestas correctas — sepáralas con una barra:\n  hello - hola / buenas\nSe acepta 'hola' O 'buenas'.\n\nLos espacios al inicio/final se ignoran. Debes escribir una alternativa completa exacta (sin coincidencias parciales). Las tildes que faltan se perdonan salvo que lo desactives en Ajustes; siempre verás la forma correcta.")
     }
 
     // MARK: - Greeting helper

@@ -506,6 +506,7 @@ class LibraryViewModel: ObservableObject {
                 let rating = SRSRating.from(correct: wasCorrect, adjusted: adjusted,
                                             median: profile.median, calibrated: profile.isCalibrated)
                 cs = SRSEngine.update(cs, rating: rating, now: result.date)
+                if before?.srsDueDate == nil { cs.srsIntroduced = result.date }
             }
             stat.cardStats[card.id] = cs
         }

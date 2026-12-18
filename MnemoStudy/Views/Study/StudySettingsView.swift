@@ -17,6 +17,7 @@ struct StudySettingsView: View {
     @AppStorage("study_direction") private var direction: StudyDirection = .frontToBack
     @AppStorage("study_order")     private var order: CardOrder = .random
     @State private var studyConfig: StudyConfig? = nil
+    @State private var practiceAll = false
 
     var lang: AppLanguage { settings.language }
 
@@ -34,6 +35,58 @@ struct StudySettingsView: View {
 
     /// Shows the mode actually used; a small deck must not overwrite the
     /// remembered "quiz" choice for every other deck.
+    /// SRS narrows a deck session to due cards + a daily dose of new ones.
+    /// Temporary "mistakes" decks are drills and always run whole.
+    private var srsMode: Bool { settings.srsActive && !deck.isTemporary }
+    private var srsQueue: SRSQueue {
+        SRSQueue.build(cards: deck.cards, stats: library.stats(for: deck.id).cardStats,
+                       newLimit: settings.settings.newCardsPerDay)
+    }
+    private var sessionTotal: Int {
+        srsMode && !srsQueue.isEmpty ? srsQueue.cards.count : cardCount
+    }
+    private var daysToNextDue: Int? {
+        guard let next = srsQueue.nextDue else { return nil }
+        let cal = Calendar.current
+        return max(1, cal.dateComponents([.day], from: cal.startOfDay(for: Date()),
+                                         to: cal.startOfDay(for: next)).day ?? 1)
+    }
+
+    private func start(all: Bool) {
+        practiceAll = all
+        studyConfig = setup.config(direction: direction, order: order,
+                                   accentTolerant: settings.settings.accentTolerant)
+    }
+
+    @ViewBuilder
+    private var srsCard: some View {
+        let q = srsQueue
+        VStack(alignment: .leading, spacing: 10) {
+            Label(lang.srsTodayTitle, systemImage: "brain.head.profile")
+                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+            Text(q.isEmpty ? lang.srsNothingDue(inDays: daysToNextDue)
+                           : lang.srsToday(due: q.due.count, new: q.new.count))
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .foregroundStyle(q.isEmpty ? Color.mnemoGreenBright : .white.opacity(0.9))
+            if !q.isEmpty {
+                Button { start(all: true) } label: {
+                    Text(lang.srsPracticeAll)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.mnemoGold)
+                }
+                .buttonStyle(PressableStyle())
+            }
+            Text(lang.srsPracticeAllHint)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(Color.mnemoTextDim)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+        .padding(.horizontal)
+    }
+
     private var modeBinding: Binding<StudyMode> {
         Binding(get: { effectiveMode }, set: { mode = $0 })
     }
@@ -46,6 +99,8 @@ struct StudySettingsView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         deckSummary
+
+                        if srsMode { srsCard }
 
                         // ── The two settings that matter ─────────────────────
                         VStack(alignment: .leading, spacing: 18) {
@@ -106,7 +161,7 @@ struct StudySettingsView: View {
                             HStack(alignment: .top, spacing: 10) {
                                 Image(systemName: "lightbulb.fill")
                                     .foregroundStyle(Color.mnemoGold)
-                                Text(lang.studySummary(batch: effectiveBatch, required: effectiveRequired, total: cardCount))
+                                Text(lang.studySummary(batch: effectiveBatch, required: effectiveRequired, total: sessionTotal))
                                     .font(.system(size: 14, weight: .medium, design: .rounded))
                                     .foregroundStyle(.white.opacity(0.9))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -159,12 +214,17 @@ struct StudySettingsView: View {
                             .pickerStyle(.segmented)
                         }
 
-                        PrimaryButton(title: lang.settingsStart, icon: "play.fill") {
-                            studyConfig = setup.config(direction: direction, order: order)
+                        if srsMode && srsQueue.isEmpty {
+                            PrimaryButton(title: lang.srsPracticeAll, icon: "play.fill") { start(all: true) }
+                                .padding(.horizontal)
+                                .padding(.top, 8)
+                                .padding(.bottom, 32)
+                        } else {
+                            PrimaryButton(title: lang.settingsStart, icon: "play.fill") { start(all: false) }
+                                .padding(.horizontal)
+                                .padding(.top, 8)
+                                .padding(.bottom, 32)
                         }
-                        .padding(.horizontal)
-                        .padding(.top, 8)
-                        .padding(.bottom, 32)
                     }
                     .padding(.top, 16)
                 }
@@ -179,7 +239,8 @@ struct StudySettingsView: View {
             .fullScreenCover(item: $studyConfig) { config in
                 StudyView(deck: deck, config: config,
                           srsEnabled: settings.srsActive,
-                          cardStats: library.stats(for: deck.id).cardStats)
+                          cardStats: library.stats(for: deck.id).cardStats,
+                          newCardLimit: srsMode && !practiceAll ? settings.settings.newCardsPerDay : nil)
                     .environmentObject(library)
                     .environmentObject(settings)
             }

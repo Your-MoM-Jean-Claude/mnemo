@@ -45,8 +45,36 @@ struct Card: Identifiable, Codable, Equatable, Sendable {
     }
 
     private static func matches(_ input: String, _ options: [String]) -> Bool {
-        let typed = input.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !typed.isEmpty else { return false }
-        return options.contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == typed }
+        match(input, options, accentTolerant: false) == .exact
     }
+
+    /// Checks a typed answer. `reversed` = the user is answering the front side.
+    func check(_ input: String, reversed: Bool, accentTolerant: Bool) -> AnswerMatch {
+        let options = reversed ? Card.alternatives(of: front) + [front] : Card.alternatives(of: back)
+        return Card.match(input, options, accentTolerant: accentTolerant)
+    }
+
+    static func match(_ input: String, _ options: [String], accentTolerant: Bool) -> AnswerMatch {
+        let typed = input.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !typed.isEmpty else { return .wrong }
+        let clean = options.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        if clean.contains(typed) { return .exact }
+        guard accentTolerant else { return .wrong }
+        let folded = fold(typed)
+        return clean.contains { fold($0) == folded } ? .accentSlip : .wrong
+    }
+
+    /// Lower-case, accents removed: "Květináč" → "kvetinac".
+    static func fold(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+    }
+}
+
+/// Result of checking a typed answer.
+enum AnswerMatch: Equatable {
+    case exact
+    case accentSlip     // right word, wrong or missing accents — counted as correct
+    case wrong
+
+    var isCorrect: Bool { self != .wrong }
 }

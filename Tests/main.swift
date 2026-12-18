@@ -285,6 +285,59 @@ test("study: response time comes from the first attempt; background time exclude
     check(vm.cardAdjustedTimes[id] == t1, "second attempt does not overwrite the first")
 }
 
+test("answers: accent tolerance") {
+    let c = Card(front: "pot", back: "hrnec / květináč")
+    check(c.check("květináč", reversed: false, accentTolerant: true) == .exact, "exact")
+    check(c.check("KVETINAC", reversed: false, accentTolerant: true) == .accentSlip, "no accents → slip")
+    check(c.check("kvetinac", reversed: false, accentTolerant: false) == .wrong, "tolerance off → wrong")
+    check(c.check("kvetinak", reversed: false, accentTolerant: true) == .wrong, "real typo stays wrong")
+    let r = Card(front: "café", back: "kavárna")
+    check(r.check("cafe", reversed: true, accentTolerant: true) == .accentSlip, "reverse direction too")
+    check(Card.fold("Žluťoučký kůň") == "zlutoucky kun", "fold czech")
+}
+
+test("study: accent slip counts as correct and is flagged") {
+    let d = Deck(name: "A", cards: [Card(front: "pot", back: "květináč")] + cards(4))
+    let vm = StudyViewModel(deck: d, config: StudyConfig(mode: .typing, direction: .frontToBack,
+                                                         order: .ascending, sectionSize: 5, requiredCorrect: 1))
+    check(vm.currentItem?.card.front == "pot", "first card")
+    vm.submitTyping("kvetinac")
+    check(vm.lastAnswerCorrect && vm.lastAnswerAccentSlip, "correct + flagged")
+    check(vm.wrongCardIDs.isEmpty, "not recorded as a mistake")
+}
+
+test("srs queue: new cards limited per day, due cards first") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "Big", cards: cards(40)); lib.decks = [d]
+    var q = SRSQueue.build(cards: d.cards, stats: [:], newLimit: 15)
+    check(q.due.isEmpty && q.new.count == 15, "15 new of 40")
+    check(q.new.map { $0.id } == d.cards.prefix(15).map { $0.id }, "introduced in deck order")
+    lib.recordSession(result: result(deck: d, answered: q.new), settings: s)
+    let st = lib.stats(for: d.id).cardStats
+    check(SRSQueue.introducedToday(st) == 15, "15 introduced today")
+    q = SRSQueue.build(cards: d.cards, stats: st, newLimit: 15)
+    check(q.isEmpty && q.newLeftToday == 0, "nothing more today")
+    check(q.nextDue != nil, "next review known")
+    // two learned cards come due
+    var st2 = st
+    st2[d.cards[3].id]!.srsDueDate = Date(timeIntervalSinceNow: -100)
+    st2[d.cards[1].id]!.srsDueDate = Date(timeIntervalSinceNow: -5000)
+    q = SRSQueue.build(cards: d.cards, stats: st2, newLimit: 20)
+    check(q.due.map { $0.id } == [d.cards[1].id, d.cards[3].id], "due, most overdue first")
+    check(q.new.count == 5, "limit 20 − 15 already today = 5")
+}
+
+test("study: SRS session holds only the queue") {
+    let d = Deck(name: "Big", cards: cards(40))
+    let vm = StudyViewModel(deck: d, config: StudyConfig(mode: .show, direction: .frontToBack,
+                                                         order: .ascending, sectionSize: 7, requiredCorrect: 1),
+                            srsEnabled: true, cardStats: [:], newCardLimit: 10)
+    check(vm.sessionCardCount == 10, "10 cards, got \(vm.sessionCardCount)")
+    check(vm.completedOfTotal == "0 / 10", "progress label")
+    let all = StudyViewModel(deck: d, config: StudyConfig(mode: .show), srsEnabled: true)
+    check(all.sessionCardCount == 40, "no limit = whole deck")
+}
+
 // MARK: - Library: temp decks and stats
 
 test("temp deck: created under parent for wrong answers") {
