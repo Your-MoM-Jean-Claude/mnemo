@@ -115,6 +115,24 @@ class StudyViewModel: ObservableObject {
         isSessionFinished = true
     }
 
+    // MARK: - Pauses
+
+    /// Longest time one answer can take; anything above is a distraction.
+    static let maxAnswerTime: TimeInterval = 60
+    private var pausedAt: Date?
+
+    /// Time spent with the app in the background must not count as thinking
+    /// time — StudyView calls these on scene phase changes.
+    func pause() {
+        if pausedAt == nil { pausedAt = Date() }
+    }
+
+    func resume() {
+        guard let p = pausedAt else { return }
+        cardAppearTime = cardAppearTime.addingTimeInterval(Date().timeIntervalSince(p))
+        pausedAt = nil
+    }
+
     // MARK: - Restart
 
     /// Replays the same deck and config in place. Used by "Study again" so the
@@ -188,10 +206,15 @@ class StudyViewModel: ObservableObject {
         lastCardID        = item.card.id
 
         // Behavioral SRS: store word-length-adjusted response time (rating
-        // is computed at save time using the user's calibrated tempo profile)
-        let elapsed  = Date().timeIntervalSince(cardAppearTime)
-        let wordLen  = max(item.card.front.count, item.card.back.count)
-        cardAdjustedTimes[item.card.id] = SRSRating.adjustedTime(elapsed: elapsed, wordLen: wordLen)
+        // is computed at save time using the user's calibrated tempo profile).
+        // Only the FIRST attempt counts: later attempts come a few cards after
+        // the card was just shown, so they are fast by construction and rated
+        // every card "easy".
+        if cardAdjustedTimes[item.card.id] == nil {
+            let elapsed = min(Date().timeIntervalSince(cardAppearTime), StudyViewModel.maxAnswerTime)
+            let wordLen = max(item.card.front.count, item.card.back.count)
+            cardAdjustedTimes[item.card.id] = SRSRating.adjustedTime(elapsed: elapsed, wordLen: wordLen)
+        }
 
         guard let idx = queue.firstIndex(where: { $0.id == item.id }) else { return }
 

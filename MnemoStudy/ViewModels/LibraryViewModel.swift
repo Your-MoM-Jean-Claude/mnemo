@@ -492,7 +492,8 @@ class LibraryViewModel: ObservableObject {
         for card in studied.cards {
             guard let adjusted = result.cardAdjustedTimes[card.id] else { continue }
             let wasCorrect = !result.wrongCardIDs.contains(card.id)
-            var cs = stat.cardStats[card.id] ?? CardStats()
+            let before = stat.cardStats[card.id]
+            var cs = before ?? CardStats()
             cs.attempts += 1
             if wasCorrect {
                 cs.correct += 1
@@ -501,10 +502,10 @@ class LibraryViewModel: ObservableObject {
                 cs.consecutiveCorrect = 0
             }
             cs.lastAnswered = result.date
-            if srsEnabled {
+            if srsEnabled && SRSEngine.shouldReschedule(before, correct: wasCorrect, now: result.date) {
                 let rating = SRSRating.from(correct: wasCorrect, adjusted: adjusted,
                                             median: profile.median, calibrated: profile.isCalibrated)
-                cs = SRSEngine.update(cs, rating: rating)
+                cs = SRSEngine.update(cs, rating: rating, now: result.date)
             }
             stat.cardStats[card.id] = cs
         }

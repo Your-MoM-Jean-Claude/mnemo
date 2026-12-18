@@ -4,6 +4,7 @@ struct StudyView: View {
     @EnvironmentObject var library: LibraryViewModel
     @EnvironmentObject var settings: SettingsViewModel
     @Environment(\.dismiss) var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     var deck: Deck
     var config: StudyConfig
@@ -149,6 +150,9 @@ struct StudyView: View {
         }
         .onAppear {
             if config.mode == .typing { inputFocused = true }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { vm.resume() } else { vm.pause() }
         }
         .onDisappear {
             // Record a partial session when the user exits early (taps X).

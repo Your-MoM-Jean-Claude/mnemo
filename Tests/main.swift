@@ -219,7 +219,70 @@ test("srs: hard never shrinks the interval below 1") {
 test("srs: rating thresholds") {
     check(SRSRating.from(correct: false, adjusted: 1, median: 4, calibrated: false) == .again, "wrong → again")
     check(SRSRating.from(correct: true, adjusted: 2, median: 4, calibrated: false) == .easy, "fast → easy")
-    check(SRSRating.from(correct: true, adjusted: 12, median: 4, calibrated: false) == .again, "very slow → again")
+    check(SRSRating.from(correct: true, adjusted: 12, median: 4, calibrated: false) == .hard, "very slow but correct → hard, not again")
+    check(SRSRating.from(correct: true, adjusted: 40, median: 4, calibrated: true) == .hard, "calibrated: slow correct → hard")
+}
+
+test("srs: easy schedules further than good") {
+    let g = SRSEngine.update(CardStats(), rating: .good)
+    let e = SRSEngine.update(CardStats(), rating: .easy)
+    check(e.srsInterval > g.srsInterval, "easy \(e.srsInterval) > good \(g.srsInterval)")
+}
+
+test("srs: due date lands on the start of a day") {
+    let cal = Calendar.current
+    let evening = cal.date(bySettingHour: 20, minute: 0, second: 0, of: Date())!
+    let s = SRSEngine.update(CardStats(), rating: .again, now: evening)
+    let nextMorning = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: evening))!
+    check(s.srsDueDate == nextMorning, "1-day card due at midnight, got \(String(describing: s.srsDueDate))")
+}
+
+test("srs: studying a deck daily does not inflate intervals of cards not yet due") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d), settings: s)
+    let first = lib.deckStats[d.id]!.cardStats[d.cards[0].id]!
+    for _ in 0..<4 { lib.recordSession(result: result(deck: d), settings: s) }
+    let after = lib.deckStats[d.id]!.cardStats[d.cards[0].id]!
+    check(after.srsInterval == first.srsInterval && after.srsDueDate == first.srsDueDate,
+          "interval stays \(first.srsInterval), got \(after.srsInterval)")
+    check(after.attempts == 5, "attempts still counted")
+}
+
+test("srs: a mistake on a card not yet due still resets it") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d), settings: s)
+    lib.recordSession(result: result(deck: d), settings: s)   // early, correct: no change
+    lib.deckStats[d.id]!.cardStats[d.cards[0].id]!.srsInterval = 20
+    lib.deckStats[d.id]!.cardStats[d.cards[0].id]!.srsDueDate = Date(timeIntervalSinceNow: 86400 * 10)
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
+    check(lib.deckStats[d.id]!.cardStats[d.cards[0].id]!.srsInterval == 1, "wrong → back to 1 day")
+}
+
+test("srs: a due card grows when answered") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d), settings: s)
+    let id = d.cards[0].id
+    let before = lib.deckStats[d.id]!.cardStats[id]!.srsInterval
+    lib.deckStats[d.id]!.cardStats[id]!.srsDueDate = Date(timeIntervalSinceNow: -60)
+    lib.recordSession(result: result(deck: d), settings: s)
+    check(lib.deckStats[d.id]!.cardStats[id]!.srsInterval > before, "due + correct → longer interval")
+}
+
+test("study: response time comes from the first attempt; background time excluded") {
+    let d = Deck(name: "T", cards: cards(6))
+    let vm = StudyViewModel(deck: d, config: StudyConfig(mode: .show, direction: .frontToBack,
+                                                         order: .ascending, sectionSize: 5, requiredCorrect: 2))
+    vm.pause(); Thread.sleep(forTimeInterval: 0.4); vm.resume()
+    let id = vm.currentItem!.card.id
+    vm.submitShow(knows: true)
+    let t1 = vm.cardAdjustedTimes[id]!
+    check(t1 < 0.3, "paused time not counted (\(t1))")
+    Thread.sleep(forTimeInterval: 0.3)
+    vm.submitShow(knows: true)                // same card again, later
+    check(vm.cardAdjustedTimes[id] == t1, "second attempt does not overwrite the first")
 }
 
 // MARK: - Library: temp decks and stats
