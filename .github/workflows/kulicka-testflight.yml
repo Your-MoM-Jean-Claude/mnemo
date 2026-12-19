@@ -83,6 +83,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :method string app-store" $PLIST
           /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM_ID" $PLIST
           /usr/libexec/PlistBuddy -c "Add :signingStyle string manual" $PLIST
+          # Jinak si Xcode při exportu číslo buildu „spravuje" sám a přepíše ho.
+          /usr/libexec/PlistBuddy -c "Add :manageAppVersionAndBuildNumber bool false" $PLIST
           /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" $PLIST
           /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$BUNDLE_ID string $PROF_UUID" $PLIST
           xcodebuild -exportArchive \
