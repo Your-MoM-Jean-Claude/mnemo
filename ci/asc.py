@@ -55,7 +55,10 @@ while url:
     versions += [b["attributes"]["version"] for b in page["data"]]
     url = page.get("links", {}).get("next")
 numbers = [int(v.split(".")[0]) for v in versions if re.fullmatch(r"\d+(\.\d+)*", v)]
-env("BUILD_NUMBER", (max(numbers) if numbers else 0) + 1)
+# Build, který Apple ještě zpracovává, v /builds chybí — proto pojistka
+# z čísla běhu workflow (roste s každým během). Bere se vyšší z obou.
+run = int(os.environ.get("GITHUB_RUN_NUMBER", "0"))
+env("BUILD_NUMBER", max((max(numbers) if numbers else 0) + 1, run + 19))
 
 # 3) Náš certifikát (ten z p12 v klíčence) ↔ certifikát v App Store Connect
 pems = subprocess.run(["security", "find-certificate", "-a", "-p", "build.keychain"],
