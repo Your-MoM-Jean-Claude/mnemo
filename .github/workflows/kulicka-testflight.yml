@@ -70,6 +70,13 @@ jobs:
             CODE_SIGN_IDENTITY="iPhone Distribution" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
 
+      - name: Stamp build number
+        run: |
+          PLIST=Arena.xcarchive/Products/Applications/Arena.app/Info.plist
+          echo "Before: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST") / $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+          echo "After: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+
       - name: Export IPA
         run: |
           PLIST=ExportOptions.plist
