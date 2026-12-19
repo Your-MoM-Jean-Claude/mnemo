@@ -211,6 +211,10 @@ final class TableLayoutTests: XCTestCase {
 
 final class StrokeTests: XCTestCase {
 
+    // Rozpoznání oblouku je pravidlo Areny; Kulička oblouky vypíná.
+    override func setUp() { StrokeRules.allowsRails = true }
+    override func tearDown() { StrokeRules.allowsRails = false }
+
     /// Rovný tah = odraz. Zahnutý = svod. Hra to musí poznat sama z tvaru,
     /// bez přepínače.
     func testStraightStrokeIsBounce() {
@@ -1218,5 +1222,90 @@ final class SimulationTests: XCTestCase {
                           "Po L svodu má kulička letět doleva (otočená o 180°)")
         XCTAssertLessThan(abs(state.ball.velocity.y), state.ball.speed * 0.3,
                           "Výstřel z L má být hlavně vodorovný")
+    }
+}
+
+
+// MARK: - Pravidla Kuličky (19. 12. 2026)
+
+final class KulickaRulesTests: XCTestCase {
+
+    private func duel() -> Table {
+        TableBuilder.build(layout: .duel,
+                           phones: Array(repeating: PhoneCatalog.model(identifier: "iPhone16,1")!, count: 2))
+    }
+
+    private func stroke(_ id: UInt64, owner: Int, from a: Vec2, to b: Vec2) -> Stroke {
+        Stroke(id: id, ownerIndex: owner, kind: .bounce, points: [a, b],
+               bornAt: 0, lifetime: StrokeRules.lifetime)
+    }
+
+    /// Oblouk se nedá nakreslit: z jakéhokoli tahu je rovná spojnice konců.
+    func testEveryStrokeIsStraight() {
+        let arc = (0...20).map { i -> Vec2 in
+            let t = Double(i) / 20 * Double.pi
+            return Vec2(cos(t) * 30, sin(t) * 30)
+        }
+        XCTAssertEqual(StrokeRules.classify(points: arc), .bounce)
+        let shaped = StrokeRules.shape(arc)
+        XCTAssertEqual(shaped.count, 2)
+        XCTAssertEqual(shaped.first, arc.first)
+        XCTAssertEqual(shaped.last, arc.last)
+    }
+
+    /// Jeden tah za 5 s skutečného času; nová čára smaže starou.
+    func testOneStrokePerCooldownAndNewReplacesOld() {
+        var state = GameState(ball: Ball(position: .zero, velocity: .zero), playerCount: 2)
+
+        XCTAssertTrue(state.commit(stroke(1, owner: 0, from: Vec2(0, 0), to: Vec2(20, 0))))
+        XCTAssertFalse(state.commit(stroke(2, owner: 0, from: Vec2(0, 5), to: Vec2(20, 5))),
+                       "Druhý tah před uplynutím pauzy prošel")
+        // Druhý hráč má vlastní pauzu.
+        XCTAssertTrue(state.commit(stroke(3, owner: 1, from: Vec2(0, 9), to: Vec2(20, 9))))
+
+        state.realTime += StrokeRules.cooldown - 0.01
+        XCTAssertGreaterThan(state.strokeCooldownRemaining(0), 0)
+        state.realTime += 0.02
+        XCTAssertEqual(state.strokeReadiness(0), 1, accuracy: 1e-9)
+
+        XCTAssertTrue(state.commit(stroke(4, owner: 0, from: Vec2(0, 5), to: Vec2(20, 5))))
+        XCTAssertEqual(Set(state.strokes.map(\.id)), [3, 4], "Stará čára hráče 0 nezmizela")
+    }
+
+    /// Odmítnutý tah (pauza) nesmí sebrat inkoust.
+    func testRefusedStrokeCostsNothing() {
+        var state = GameState(ball: Ball(position: .zero, velocity: .zero), playerCount: 2)
+        _ = state.commit(stroke(1, owner: 0, from: Vec2(0, 0), to: Vec2(20, 0)))
+        let ink = state.ink[0].amount
+        _ = state.commit(stroke(2, owner: 0, from: Vec2(0, 0), to: Vec2(40, 0)))
+        XCTAssertEqual(state.ink[0].amount, ink)
+    }
+
+    /// Duel: hráč na jihu kreslí jen v jižní půlce svého displeje,
+    /// půlka u spáry se soupeřem je zakázaná.
+    func testDuelDrawZoneIsOuterHalf() {
+        let table = duel()
+        let south = table.seats[0].screenRect
+        let nearSeam = Vec2(south.center.x, south.maxY - 3)
+        let nearOwnEdge = Vec2(south.center.x, south.minY + 3)
+
+        XCTAssertFalse(ArenaRules.mayDraw(at: nearSeam, player: 0, table: table))
+        XCTAssertTrue(ArenaRules.mayDraw(at: nearOwnEdge, player: 0, table: table))
+        // A na soupeřově displeji vůbec.
+        XCTAssertFalse(ArenaRules.mayDraw(at: table.seats[1].screenRect.center, player: 0, table: table))
+        XCTAssertEqual(table.drawZone(for: table.seats[0]).height, south.height / 2, accuracy: 1e-9)
+    }
+
+    /// Céčko: hráč 2 (vpravo) kreslí v pravé půlce, hráči 1 a 3 v levé.
+    func testCeeDrawZonesFaceAwayFromNeighbours() {
+        let phone = PhoneCatalog.model(identifier: "iPhone16,1")!
+        let table = TableBuilder.build(layout: .cee, phones: [phone, phone, phone])
+        let two = table.seats[1].screenRect
+        XCTAssertTrue(ArenaRules.mayDraw(at: Vec2(two.maxX - 3, two.center.y), player: 1, table: table))
+        XCTAssertFalse(ArenaRules.mayDraw(at: Vec2(two.minX + 3, two.center.y), player: 1, table: table))
+
+        let one = table.seats[0].screenRect
+        XCTAssertTrue(ArenaRules.mayDraw(at: Vec2(one.minX + 3, one.center.y), player: 0, table: table))
+        XCTAssertFalse(ArenaRules.mayDraw(at: Vec2(one.maxX - 3, one.center.y), player: 0, table: table))
     }
 }

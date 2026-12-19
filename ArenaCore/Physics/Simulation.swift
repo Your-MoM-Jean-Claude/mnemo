@@ -97,6 +97,9 @@ public struct GameState: Equatable, Sendable {
     public var ink: [InkTank]
     public var lives: [Int]
 
+    /// Od kdy (`realTime`) smí hráč položit další čáru — `StrokeRules.cooldown`.
+    public var strokeReadyAt: [Double]
+
     /// Spodní hranice rychlosti kuličky. Kulička nikdy nejede pomaleji — proto
     /// se nemůže zaseknout. Roste podle rozpisu (`ArenaRules.rallyTargetSpeed`).
     public var rallySpeed: Double
@@ -177,6 +180,7 @@ public struct GameState: Equatable, Sendable {
         self.ball = ball
         self.ink = Array(repeating: InkTank(), count: playerCount)
         self.lives = Array(repeating: livesEach, count: playerCount)
+        self.strokeReadyAt = Array(repeating: 0, count: playerCount)
         self.slingUsed = Array(repeating: false, count: playerCount)
         self.goalEffects = Array(repeating: GoalEffect(), count: playerCount)
         self.lastBlotThrow = Array(repeating: -100, count: playerCount)
@@ -185,6 +189,37 @@ public struct GameState: Equatable, Sendable {
         self.sabotage = Array(repeating: nil, count: playerCount)
         self.blotArmed = Array(repeating: false, count: playerCount)
         self.rallySpeed = ArenaRules.launchSpeed
+    }
+
+    /// Kolik sekund ještě hráč čeká na další tah (0 = může kreslit).
+    public func strokeCooldownRemaining(_ player: Int) -> Double {
+        guard strokeReadyAt.indices.contains(player) else { return 0 }
+        return max(0, strokeReadyAt[player] - realTime)
+    }
+
+    /// Jak je hráč daleko s nabíjením tahu, 0 → 1 (1 = připraveno).
+    public func strokeReadiness(_ player: Int) -> Double {
+        guard StrokeRules.cooldown > 0 else { return 1 }
+        return 1 - min(1, strokeCooldownRemaining(player) / StrokeRules.cooldown)
+    }
+
+    /// Položí hráčovu čáru, pokud smí: uplynula pauza a má inkoust.
+    /// Předchozí čáru téhož hráče smaže (`oneStrokeAtATime`) a spustí pauzu.
+    /// Vrátí `false` a nic nezmění, když položit nejde.
+    public mutating func commit(_ stroke: Stroke) -> Bool {
+        let player = stroke.ownerIndex
+        guard ink.indices.contains(player),
+              strokeCooldownRemaining(player) <= 0,
+              ink[player].spend(stroke.inkCost) else { return false }
+
+        if StrokeRules.oneStrokeAtATime {
+            let mine = Set(strokes.filter { $0.ownerIndex == player }.map(\.id))
+            if let ride = riding, mine.contains(ride.strokeID) { riding = nil }
+            strokes.removeAll { mine.contains($0.id) }
+        }
+        strokes.append(stroke)
+        strokeReadyAt[player] = realTime + StrokeRules.cooldown
+        return true
     }
 
     /// Má tenhle hráč právě teď nabito na svou vybranou kartu?

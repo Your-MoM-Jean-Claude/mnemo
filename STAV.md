@@ -98,12 +98,29 @@ Codemagic: push build **nespouští**. Ručně: codemagic.io → Arena →
 Start new build → větev `kulicka` → workflow „Arena TestFlight“.
 Po zpracování: App Store Connect → TestFlight → interní testeři.
 
-### Grafika 19. 12.
-- Každý hráč má **barvu** (`Palette.players`, 8 tlumených tónů): branka
-  v ní, slabý nádech desky na jeho displeji, nápis „HRÁČ n“ nad životy.
-- Cizí branky jsou tlumená verze barvy majitele (dřív šedobílé).
-- Naslepo — nic z toho jsem neviděl na displeji. Pokud nádech desky ruší,
-  sniž `wash.alpha` (0,10) v `buildFloor`.
+### Pravidla a vzhled — 2. kolo (19. 12. 2026, build 20)
+
+**Pravidla (jádro, testy `KulickaRulesTests`, celkem 70):**
+- **Bez oblouků:** `StrokeRules.allowsRails = false` → každý tah = rovná
+  spojnice začátku a konce (`StrokeRules.shape`). Svod v jádru zůstal kvůli
+  testům Areny.
+- **Jeden tah za 5 s** skutečného času (`StrokeRules.cooldown`,
+  `GameState.strokeReadyAt`, `GameState.commit`). Nová čára smaže hráčovu
+  předchozí (`oneStrokeAtATime`, podle návrhu). Odmítnutý tah nestojí inkoust.
+- **Kreslit jen v půlce u své hrany** (`Table.drawZone`,
+  `ArenaRules.mayDraw(at:player:table:)`). Půlka u soupeře je zakázaná,
+  tah, který do ní přejede, se na hranici ukončí.
+
+**Vypnuto při startu apky** (`ArenaApp.init`, jádro to umí dál):
+pás karet (`CardRules.bandDepth = 0`), zlatonka, zubaté zdi (rovné).
+
+**Vzhled — moderní, plochý:** žádná záře, sklo ani aditivní míchání. Plochá
+deska, vlasové hrany zdí, branka = mezera se dvěma sloupky a linkou v barvě
+hráče, kulička bílá se stínem, čáry v barvě hráče. Pásmo kreslení jemně
+podbarvené; jeho hranice je zároveň **ukazatel pauzy** (roste od středu,
+plná = můžeš). Vinětky, červené záblesky přes celou scénu a totemy pryč.
+Tutoriál přepsán na 3 stránky (branka, 5 s, kresli u sebe).
+Naslepo — na displeji jsem to neviděl.
 
 ## Otevřené (z návrhu)
 

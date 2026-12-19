@@ -114,6 +114,27 @@ public struct Stroke: Identifiable, Equatable, Codable, Sendable {
 
 public enum StrokeRules {
 
+    // MARK: - Pravidla Kuličky (19. 12. 2026)
+
+    /// Smí se kreslit oblouk (svod)? **V Kuličce ne** — každý tah je rovná
+    /// čára od místa, kde prst začal, do místa, kde skončil. Svod zůstává
+    /// v jádru jen kvůli Areně a jejím testům.
+    public static var allowsRails = false
+
+    /// Jeden tah za tolik sekund (**skutečného** času, ne zpomaleného —
+    /// u branky by se jinak pauza protáhla). Počítá se od položení čáry.
+    public static var cooldown: Double = 5
+
+    /// Nová čára smaže hráčovu předchozí, takže si nikdo nezabarikáduje pole.
+    public static var oneStrokeAtATime = true
+
+    /// Tvar, který se z tahu prstu opravdu položí: bez oblouků jen spojnice
+    /// začátku a konce, s oblouky zjednodušená lomená čára.
+    public static func shape(_ points: [Vec2]) -> [Vec2] {
+        guard let first = points.first, let last = points.last else { return [] }
+        return allowsRails ? simplify(points) : [first, last]
+    }
+
     /// Kolik milimetrů čáry smí mít hráč v zásobě.
     public static let inkCapacity: Double = 220
 
@@ -159,6 +180,7 @@ public enum StrokeRules {
 
     /// Rozpozná z tvaru tahu, jestli hráč nakreslil odraz, nebo svod.
     public static func classify(points: [Vec2]) -> Stroke.Kind {
+        guard allowsRails else { return .bounce }
         guard points.count >= 3, let first = points.first, let last = points.last else {
             return .bounce
         }

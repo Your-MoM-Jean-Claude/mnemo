@@ -273,6 +273,14 @@ public enum ArenaRules {
         !goals.contains { $0.center.distance(to: point) < noDrawRadius }
     }
 
+    /// Smí hráč kreslit v tomhle bodě **svého** pole? Jen v polovině displeje
+    /// u své hrany. Půlka blíž k soupeři je zakázaná, aby hráč kuličku hned
+    /// po příletu nezablokoval a neodpálil zpátky — musí ji nechat dojet.
+    public static func mayDraw(at point: Vec2, player: Int, table: Table) -> Bool {
+        guard let seat = table.seat(for: player) else { return false }
+        return table.drawZone(for: seat).contains(point)
+    }
+
     /// Smí tenhle hráč vůbec kreslit? Karta „mráz" mu to na chvíli zakáže.
     public static func mayDraw(player: Int, state: GameState) -> Bool {
         state.sabotage(on: player) != .frozenInk

@@ -116,6 +116,20 @@ public struct Table: Equatable, Codable, Sendable {
         }
     }
 
+    /// Kde smí hráč kreslit: polovina jeho displeje u **jeho** hrany
+    /// (`seatDirection`). Půlka blíž k soupeřům je zakázaná.
+    public func drawZone(for seat: Seat) -> Rect {
+        let s = seat.screenRect
+        let d = seat.seatDirection
+        if abs(d.x) > abs(d.y) {
+            let x = d.x > 0 ? s.center.x : s.minX
+            return Rect(origin: Vec2(x, s.minY), size: Vec2(s.width / 2, s.height))
+        } else {
+            let y = d.y > 0 ? s.center.y : s.minY
+            return Rect(origin: Vec2(s.minX, y), size: Vec2(s.width, s.height / 2))
+        }
+    }
+
     // MARK: - Škodicí pás
 
     /// Hrací plocha **bez** škodicích pásů. Zdi a branky se staví po jejím

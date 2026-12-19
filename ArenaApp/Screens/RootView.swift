@@ -200,7 +200,7 @@ private struct ModeView: View {
                 }
 
                 ModeCard(title: "Duel — kreslení",
-                         subtitle: "Rovná čára odrazí, oblouk sveze.",
+                         subtitle: "Rovná čára odrazí. Jedna za 5 s.",
                          icon: "scribble.variable",
                          enabled: true) {
                     MatchScreen(phone: phone, controlMode: .draw, livesEach: goalsToWin)

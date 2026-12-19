@@ -18,32 +18,21 @@ struct TutorialScreen: View {
     private let pages: [TutorialPage] = [
         TutorialPage(
             title: "Braň svou branku",
-            body: "Kulička putuje arénou. Když projde tvým totemem, ztrácíš život. "
-                + "Před brankou je posvátný kruh — tam kreslit nesmíš.",
+            body: "Kulička putuje přes telefony. Když projde tvou brankou, ztrácíš život. "
+                + "Těsně před brankou kreslit nesmíš.",
             demo: .goal),
         TutorialPage(
-            title: "Rovná čára odrazí",
-            body: "Táhni prstem rovně a kulička se od čáry odrazí jako od zdi. "
-                + "Čára po jednom doteku zmizí — je to rozhodnutí, ne hradba.",
+            title: "Jedna čára za 5 sekund",
+            body: "Táhni prstem a kulička se od rovné čáry odrazí. Oblouky nejsou — "
+                + "čára vede vždy rovně od začátku tahu ke konci. Nová čára smaže starou "
+                + "a další můžeš až za 5 sekund: ukazuje to linka uprostřed tvého displeje.",
             demo: .bounce),
         TutorialPage(
-            title: "Oblouk je rampa",
-            body: "Zahnutý tah se stane svodem: kulička se ho chytí, jede po něm, zrychluje "
-                + "a z konce vyletí do vzduchu. Ve vzduchu přeletí nakreslené čáry — "
-                + "podle stínu poznáš, jak je vysoko. Tak se obchází obrana.",
-            demo: .rail),
-        TutorialPage(
-            title: "Zlatonka a prak",
-            body: "Po chvíli výměny přilétne zlatonka — trefit ji kuličkou znamená odměnu. "
-                + "V prakovém režimu kuličku přidrž, natáhni a pusť. Jedna rána, "
-                + "dokud ti kulička neodejde z displeje.",
-            demo: .snitch),
-        TutorialPage(
-            title: "Hoď soupeři kaňku",
-            body: "Dvojklep na soupeřovu polovinu mu šplíchne přes displej inkoust. "
-                + "Chvíli přes ni nevidí — ale kuličky se to nedotkne. "
-                + "Platí se tvým inkoustem, takže je to volba: bránit, nebo škodit.",
-            demo: .blot)
+            title: "Kresli jen u sebe",
+            body: "Smíš kreslit jen v půlce displeje u své hrany (je jemně podbarvená). "
+                + "Půlka u soupeře je zakázaná — kulička k tobě musí dojet, "
+                + "nejde ji hned po příletu zablokovat a poslat zpátky.",
+            demo: .goal),
     ]
 
     var body: some View {
