@@ -1,0 +1,101 @@
+name: Kulicka TestFlight
+
+# Běží jen ve větvi kulicka-testflight v repu mnemo — tam jsou tajné klíče
+# týmu (certifikát, App Store Connect klíč). Profil pro Arenu si skript
+# vyzvedne nebo vytvoří přes API (ci/asc.py), takže vlastní secret nepotřebuje.
+on:
+  push:
+    branches: [kulicka-testflight]
+  workflow_dispatch:
+
+jobs:
+  testflight:
+    runs-on: macos-26
+    env:
+      CERT_B64: ${{ secrets.DISTRIBUTION_CERTIFICATE_BASE64 }}
+      CERT_PASS: ${{ secrets.CERTIFICATE_PASSWORD }}
+      KC_PASS: ${{ secrets.KEYCHAIN_PASSWORD }}
+      ASC_KEY_B64: ${{ secrets.ASC_API_KEY_BASE64 }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: com.jirifilipec.arena
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install certificate
+        run: |
+          security create-keychain -p "$KC_PASS" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KC_PASS" build.keychain
+          security set-keychain-settings -t 3600 -l build.keychain
+          echo "$CERT_B64" | base64 --decode > cert.p12
+          security import cert.p12 -k build.keychain -P "$CERT_PASS" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" build.keychain
+          rm cert.p12
+
+      - name: Install ASC key
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$ASC_KEY_B64" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+
+      - name: App, profile and build number from App Store Connect
+        run: |
+          pip3 install --quiet --break-system-packages pyjwt cryptography 2>/dev/null || pip3 install --quiet pyjwt cryptography
+          python3 ci/asc.py
+
+      - name: Generate Xcode project
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+          XG="$(find /tmp/xcodegen-dist -type f -name xcodegen | head -1)"
+          chmod +x "$XG"
+          "$XG" generate --spec project.yml
+
+      - name: Build archive
+        run: |
+          XCODE=$(ls /Applications | grep "Xcode_" | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "/Applications/$XCODE"; fi
+          xcodebuild -version
+          xcodebuild archive \
+            -project Arena.xcodeproj \
+            -scheme Arena \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath Arena.xcarchive \
+            -quiet \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            PROVISIONING_PROFILE="$PROF_UUID" \
+            CODE_SIGN_IDENTITY="iPhone Distribution" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+      - name: Export IPA
+        run: |
+          PLIST=ExportOptions.plist
+          /usr/libexec/PlistBuddy -c "Add :method string app-store" $PLIST
+          /usr/libexec/PlistBuddy -c "Add :teamID string $TEAM_ID" $PLIST
+          /usr/libexec/PlistBuddy -c "Add :signingStyle string manual" $PLIST
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles dict" $PLIST
+          /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$BUNDLE_ID string $PROF_UUID" $PLIST
+          xcodebuild -exportArchive \
+            -archivePath Arena.xcarchive \
+            -exportPath Export \
+            -exportOptionsPlist $PLIST \
+            -quiet
+          ls -la Export
+
+      - name: Upload to App Store Connect
+        run: |
+          xcrun altool --upload-app \
+            -f Export/Arena.ipa \
+            -t ios \
+            --apple-id "$APP_APPLE_ID" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Cleanup
+        if: always()
+        run: |
+          security delete-keychain build.keychain || true
+          rm -f ~/.appstoreconnect/private_keys/AuthKey_*.p8
