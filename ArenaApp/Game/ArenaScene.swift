@@ -224,6 +224,24 @@ public final class ArenaScene: SKScene {
 
         /// Hořící kulička při sérii gólů.
         static let streak      = SKColor(red: 1.00, green: 0.58, blue: 0.36, alpha: 1)
+
+        /// Barva hráče (návrh: „každý telefon dostane velké číslo a barvu").
+        /// Tlumené, skleněné tóny — sytost drží jen branka, deska dostane
+        /// sotva znatelný nádech, podle kterého se pozná, čí je který telefon.
+        static let players: [SKColor] = [
+            SKColor(red: 1.00, green: 0.45, blue: 0.47, alpha: 1),   // 1 korál
+            SKColor(red: 0.45, green: 0.72, blue: 1.00, alpha: 1),   // 2 led
+            SKColor(red: 1.00, green: 0.76, blue: 0.36, alpha: 1),   // 3 jantar
+            SKColor(red: 0.45, green: 0.92, blue: 0.70, alpha: 1),   // 4 máta
+            SKColor(red: 0.76, green: 0.58, blue: 1.00, alpha: 1),   // 5 šeřík
+            SKColor(red: 0.40, green: 0.88, blue: 0.92, alpha: 1),   // 6 tyrkys
+            SKColor(red: 1.00, green: 0.55, blue: 0.80, alpha: 1),   // 7 růže
+            SKColor(red: 0.86, green: 0.84, blue: 0.62, alpha: 1),   // 8 písek
+        ]
+
+        static func player(_ index: Int) -> SKColor {
+            players[((index % players.count) + players.count) % players.count]
+        }
     }
 
     // MARK: - Textury (generují se jednou z gradientů)
@@ -378,6 +396,27 @@ public final class ArenaScene: SKScene {
         floor.position = CGPoint(x: rect.midX, y: rect.midY)
         crop.addChild(floor)
 
+        // Nádech barvy hráče na jeho displeji — měkké světlo zpod skla,
+        // nejsilnější u jeho okraje stolu. Jen identita, ne výzdoba:
+        // alfa je nízko, aby kulička zůstala nejjasnější věcí na desce.
+        for seat in table.seats {
+            let screen = seat.screenRect
+            let span = max(screen.width, screen.height)
+            let tint = Palette.player(seat.index)
+            let glowSize = viewport.length(span * 1.15)
+            let wash = SKSpriteNode(texture: radialTexture(
+                diameter: glowSize,
+                colors: [tint.withAlphaComponent(0.55), tint.withAlphaComponent(0.12), .clear],
+                locations: [0, 0.45, 1]))
+            wash.size = CGSize(width: glowSize, height: glowSize)
+            let anchor = screen.center + seat.seatDirection * (min(screen.width, screen.height) * 0.35)
+            wash.position = viewport.point(anchor)
+            wash.alpha = 0.10
+            wash.blendMode = .add
+            wash.zPosition = 0.5
+            crop.addChild(wash)
+        }
+
         backgroundNumbers.zPosition = 1
         crop.addChild(backgroundNumbers)
 
@@ -452,6 +491,19 @@ public final class ArenaScene: SKScene {
             ink.zRotation = rotation
             backgroundNumbers.addChild(ink)
             inkLabels[player] = ink
+
+            // Číslo hráče v jeho barvě, nad životy (směrem do středu stolu).
+            // Podle něj hráči pokládají telefony podle schématu.
+            let tag = SKLabelNode(text: "HRÁČ \(player + 1)")
+            tag.fontName = "AvenirNext-Bold"
+            tag.fontSize = viewport.length(span * 0.11)
+            tag.fontColor = Palette.player(player)
+            tag.alpha = 0.42
+            tag.horizontalAlignmentMode = .center
+            tag.verticalAlignmentMode = .center
+            tag.position = viewport.point(screen.center - outward * (span * 0.40))
+            tag.zRotation = rotation
+            backgroundNumbers.addChild(tag)
         }
     }
 
@@ -581,7 +633,9 @@ public final class ArenaScene: SKScene {
         // Na sdíleném telefonu jsou „moje" obě branky (sedí u něj oba hráči)
         // a v God View svítí všechny — je to vývojářský pohled na celý stůl.
         let isMine = sharedScreen || viewport.isGodView || goal.ownerIndex == localPlayer
-        let color = isMine ? Palette.goal : Palette.goalDim
+        // Branka nese barvu svého hráče — cizí jen tlumeně, ať oko najde svou.
+        let ownerColor = Palette.player(goal.ownerIndex)
+        let color = isMine ? ownerColor : ownerColor.withAlphaComponent(0.45)
 
         // Celý totem visí v jednom uzlu: **odměny od zlatonky s brankou hýbou
         // a mění jí šířku**, takže `renderGoals()` mu každý snímek přenastaví
@@ -929,7 +983,7 @@ public final class ArenaScene: SKScene {
             let label = SKLabelNode(text: "\(seat.index + 1)")
             label.fontName = "Menlo-Bold"
             label.fontSize = 13
-            label.fontColor = Palette.seam
+            label.fontColor = Palette.player(seat.index).withAlphaComponent(0.35)
             label.position = viewport.point(rect.center)
             label.zPosition = -1
             overlayNode.addChild(label)
@@ -1665,8 +1719,7 @@ public final class ArenaScene: SKScene {
 
     /// Střed hřiště, ale u větrníku posunutý mimo ostrov, ať kulička nezačne v něm.
     private func startPosition() -> Vec2 {
-        guard let island = table.island else { return table.bounds.center }
-        return table.bounds.center + Vec2(island.width * 0.9, 0)
+        table.servePoint
     }
 
     // MARK: - Kreslení prstem

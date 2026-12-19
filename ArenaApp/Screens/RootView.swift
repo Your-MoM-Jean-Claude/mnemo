@@ -57,7 +57,7 @@ private struct PhoneConfirmView: View {
         VStack(spacing: 0) {
             Spacer()
 
-            Text("ARÉNA")
+            Text("KULIČKA")
                 .font(.system(size: 44, weight: .black, design: .rounded))
                 .tracking(10)
                 .foregroundStyle(.white)

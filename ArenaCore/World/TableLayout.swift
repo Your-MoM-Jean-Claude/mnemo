@@ -30,9 +30,19 @@ public enum TableLayout: String, Codable, CaseIterable, Sendable {
     /// role zůstanou různé. Alternativa, ne výchozí volba.
     case cross
 
+    /// 3 hráči, obrácené C: hráč 1 nahoře na šířku, hráč 3 pod ním na šířku,
+    /// hráč 2 vpravo na výšku přes oba. Spoj mezi 1 a 3 je zazděný (ostrov),
+    /// takže kulička jede 1 → 2 → 3 a zpět. Branky 1 a 3 jsou na levé
+    /// (vnější krátké) hraně, branka 2 na pravé.
+    ///
+    /// **Není férové** — hráč 2 sousedí s oběma a oba útočí na něj.
+    /// Pro prototyp vědomě přijato (19. 12. 2026).
+    case cee
+
     public var playerRange: ClosedRange<Int> {
         switch self {
         case .duel:               return 2...2
+        case .cee:                return 3...3
         case .pinwheel, .cross:   return 4...4
         }
     }
@@ -46,6 +56,7 @@ public enum TableLayout: String, Codable, CaseIterable, Sendable {
         case .duel:     return "Souboj"
         case .pinwheel: return "Větrník"
         case .cross:    return "Kříž"
+        case .cee:      return "Céčko"
         }
     }
 
@@ -53,7 +64,7 @@ public enum TableLayout: String, Codable, CaseIterable, Sendable {
     public var isPerfectlyFair: Bool {
         switch self {
         case .duel, .pinwheel: return true
-        case .cross:           return false
+        case .cross, .cee:     return false
         }
     }
 
@@ -92,6 +103,19 @@ public struct Table: Equatable, Codable, Sendable {
         seats.first { $0.index == index }
     }
 
+    /// Kde kulička začíná. Nesmí to být v ostrově.
+    public var servePoint: Vec2 {
+        switch layout {
+        case .cee:
+            // Střed céčka padá do zazděného spoje mezi 1 a 3 → začne se
+            // u hráče 2, který jediný sousedí s oběma.
+            return seats[1].screenRect.center
+        default:
+            guard let island else { return bounds.center }
+            return bounds.center + Vec2(island.width * 0.9, 0)
+        }
+    }
+
     // MARK: - Škodicí pás
 
     /// Hrací plocha **bez** škodicích pásů. Zdi a branky se staví po jejím
@@ -105,8 +129,15 @@ public struct Table: Equatable, Codable, Sendable {
         var minX = bounds.minX, maxX = bounds.maxX
         var minY = bounds.minY, maxY = bounds.maxY
 
+        // Každá strana stolu se ukrojí jen jednou, i když na ní sedí víc
+        // hráčů (céčko: hráči 1 a 3 oba vlevo).
+        var cut = Set<String>()
         for seat in seats {
             let direction = seat.seatDirection
+            let side = abs(direction.x) > abs(direction.y)
+                ? (direction.x > 0 ? "E" : "W")
+                : (direction.y > 0 ? "N" : "S")
+            guard cut.insert(side).inserted else { continue }
             if abs(direction.x) > abs(direction.y) {
                 if direction.x > 0 { maxX -= ArenaRules.cardBandDepth }
                 else { minX += ArenaRules.cardBandDepth }
@@ -160,6 +191,8 @@ public enum TableBuilder {
             (seats, island) = buildPinwheel(phones)
         case .cross:
             seats = buildCross(phones)
+        case .cee:
+            (seats, island) = buildCee(phones)
         }
 
         let bounds = seats.dropFirst().reduce(seats[0].screenRect) { $0.union($1.screenRect) }
@@ -280,5 +313,46 @@ public enum TableBuilder {
                  bodyRotation: 0,
                  seatDirection: Vec2(-1, 0)),
         ]
+    }
+
+    // MARK: - Céčko (3 hráči)
+
+    /// Hráč 0 (v UI „1") nahoře na šířku, hráč 2 („3") pod ním na šířku,
+    /// hráč 1 („2") vpravo na výšku. Spoj mezi horním a dolním je na y = 0,
+    /// levá hrana telefonu na výšku na x = 0.
+    ///
+    /// Se stejnými modely přečnívá telefon na výšku o pár mm (iPhone 15:
+    /// 147,6 vs 2 × 71,6). S různými modely víc — to chytí obvodová zeď,
+    /// jen se kus displeje nevyužije.
+    private static func buildCee(_ phones: [PhoneModel]) -> ([Seat], Rect?) {
+        let top = phones[0]
+        let right = phones[1]
+        let bottom = phones[2]
+
+        let seats = [
+            Seat(index: 0, phone: top,
+                 center: Vec2(-top.bodySize.y / 2, top.bodySize.x / 2),
+                 bodyRotation: -deg90,
+                 seatDirection: Vec2(-1, 0)),
+            Seat(index: 1, phone: right,
+                 center: Vec2(right.bodySize.x / 2, 0),
+                 bodyRotation: 0,
+                 seatDirection: Vec2(1, 0)),
+            Seat(index: 2, phone: bottom,
+                 center: Vec2(-bottom.bodySize.y / 2, -bottom.bodySize.x / 2),
+                 bodyRotation: -deg90,
+                 seatDirection: Vec2(-1, 0)),
+        ]
+
+        // Zazděný spoj: mrtvý pás rámečků mezi displeji 1 a 3, od levého
+        // okraje stolu až po začátek displeje hráče 2. Bez něj by kulička
+        // jela z 1 rovnou do 3 neviditelně pod rámečky.
+        let left = min(seats[0].screenRect.minX, seats[2].screenRect.minX)
+        let lower = seats[2].screenRect.maxY
+        let upper = seats[0].screenRect.minY
+        let island = Rect(origin: Vec2(left, lower),
+                          size: Vec2(seats[1].screenRect.minX - left, upper - lower))
+
+        return (seats, island)
     }
 }

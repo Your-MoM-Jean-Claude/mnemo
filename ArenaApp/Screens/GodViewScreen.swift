@@ -99,8 +99,7 @@ public struct GodViewScreen: View {
     }
 
     private func startingPosition(for table: ArenaCore.Table) -> Vec2 {
-        guard let island = table.island else { return table.bounds.center }
-        return table.bounds.center + Vec2(island.width * 0.9, 0)
+        table.servePoint
     }
 
     // MARK: - Překryvy

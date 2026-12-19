@@ -121,6 +121,92 @@ final class TableLayoutTests: XCTestCase {
         let table = TableBuilder.build(layout: .cross, phones: phones(4))
         XCTAssertNil(table.island)
     }
+
+    // MARK: - Céčko (3 hráči)
+
+    /// Horní a dolní telefon se dotýkají a oba se pravou hranou dotýkají
+    /// telefonu na výšku.
+    func testCeePhonesTouch() {
+        let table = TableBuilder.build(layout: .cee, phones: phones(3))
+        let top = table.seats[0].bodyRect
+        let right = table.seats[1].bodyRect
+        let bottom = table.seats[2].bodyRect
+
+        XCTAssertEqual(top.minY, bottom.maxY, accuracy: 0.001)
+        XCTAssertEqual(top.maxX, right.minX, accuracy: 0.001)
+        XCTAssertEqual(bottom.maxX, right.minX, accuracy: 0.001)
+        // Telefon na výšku kryje oba na šířku (stejné modely).
+        XCTAssertGreaterThanOrEqual(right.height, top.height + bottom.height - 0.001)
+    }
+
+    /// Spoj mezi 1 a 3 je zazděný přes celou šířku až k displeji hráče 2,
+    /// jinak by kulička projela z 1 do 3 neviditelně pod rámečky.
+    func testCeeSeamBetweenOneAndThreeIsWalled() throws {
+        let table = TableBuilder.build(layout: .cee, phones: phones(3))
+        let island = try XCTUnwrap(table.island)
+
+        XCTAssertLessThanOrEqual(island.minX, table.playBounds.minX)
+        XCTAssertEqual(island.maxX, table.seats[1].screenRect.minX, accuracy: 0.001)
+        XCTAssertEqual(island.maxY, table.seats[0].screenRect.minY, accuracy: 0.001)
+        XCTAssertEqual(island.minY, table.seats[2].screenRect.maxY, accuracy: 0.001)
+        XCTAssertGreaterThan(island.height, 1)
+        XCTAssertFalse(island.contains(table.servePoint), "Kulička by začala ve zdi")
+    }
+
+    /// Hráči 1 a 3 sedí oba vlevo — pás s kartami se tam smí ukrojit jen jednou.
+    func testCeeCutsLeftCardBandOnlyOnce() {
+        let table = TableBuilder.build(layout: .cee, phones: phones(3))
+        XCTAssertEqual(table.playBounds.minX - table.bounds.minX,
+                       ArenaRules.cardBandDepth, accuracy: 0.001)
+        XCTAssertEqual(table.bounds.maxX - table.playBounds.maxX,
+                       ArenaRules.cardBandDepth, accuracy: 0.001)
+    }
+
+    /// Různé modely: stůl se pořád postaví a telefony se dotýkají.
+    func testCeeWithMixedModels() {
+        let proMax = PhoneCatalog.model(identifier: "iPhone16,2")!
+        let mini = PhoneCatalog.model(identifier: "iPhone14,4")!
+        let table = TableBuilder.build(layout: .cee, phones: [proMax, mini, proMax])
+        XCTAssertEqual(table.seats[0].bodyRect.maxX, table.seats[1].bodyRect.minX, accuracy: 0.001)
+        XCTAssertEqual(table.seats[0].bodyRect.minY, table.seats[2].bodyRect.maxY, accuracy: 0.001)
+    }
+
+    /// Do každé ze tří branek céčka jde dát gól a kulička neuteče.
+    func testCeeEveryGoalCanBeScored() {
+        let table = TableBuilder.build(layout: .cee, phones: phones(3))
+        let geometry = ArenaBuilder.build(table: table, seed: 42)
+        XCTAssertEqual(geometry.goals.count, 3)
+
+        for goal in geometry.goals {
+            var simulation = Simulation(geometry: geometry)
+            var state = GameState(ball: Ball(position: goal.center - goal.outward * 25,
+                                             velocity: goal.outward * 120),
+                                  playerCount: 3)
+            var scored: Int? = nil
+            for _ in 0..<600 {
+                for event in simulation.step(&state, dt: 1.0 / 60) {
+                    if case .goal(let owner) = event { scored = owner }
+                }
+                if scored != nil { break }
+            }
+            XCTAssertEqual(scored, goal.ownerIndex, "Do branky hráče \(goal.ownerIndex) se nedá dát gól")
+        }
+    }
+
+    /// Kulička puštěná ze startu se 100 s odráží a nikdy neopustí stůl.
+    func testCeeBallNeverEscapes() {
+        let table = TableBuilder.build(layout: .cee, phones: phones(3))
+        var simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 9))
+        var state = GameState(ball: Ball(position: table.servePoint,
+                                         velocity: Vec2(-ArenaRules.launchSpeed, 13)),
+                              playerCount: 3)
+        let limit = table.bounds.inset(by: -30)
+        for _ in 0..<6000 {
+            let events = simulation.step(&state, dt: 1.0 / 60)
+            if events.contains(where: { if case .goal = $0 { return true }; return false }) { return }
+            XCTAssertTrue(limit.contains(state.ball.position), "Utekla na \(state.ball.position)")
+        }
+    }
 }
 
 final class StrokeTests: XCTestCase {
