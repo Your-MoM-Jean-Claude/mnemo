@@ -71,6 +71,7 @@ struct SessionItem {
     var showAfter: Int = 0           // skip counter after wrong answer
     var isComplete: Bool = false
     var reversed: Bool = false       // for .random direction: per-card fixed direction
+    var lastShownStep: Int = -1      // when it was last drawn; -1 = not yet
 }
 
 // MARK: - Session result
@@ -266,5 +267,129 @@ struct DeckStats: Codable {
             archivedCorrect  += r.totalCorrect
         }
         sessions.removeFirst(overflow)
+    }
+}
+
+// MARK: - Review log (long-term memory of every answer)
+
+/// One answer to one card. Kept on this device only (not iCloud: the key-value
+/// store has 1 MB for everything), so it can hold years of history.
+struct ReviewEvent: Codable, Equatable {
+    var date: Date
+    var cardID: UUID
+    var deckID: UUID
+    var front: String
+    var correct: Bool
+    /// The card was scheduled and its review was due — a real memory test.
+    var wasDue: Bool
+    /// Interval (days) before / after this answer; nil = not scheduled.
+    var intervalBefore: Int?
+    var intervalAfter: Int?
+    var seconds: Double
+}
+
+final class ReviewLog {
+    static var shared = ReviewLog(url: ReviewLog.defaultURL)
+    static let maxEvents = 100_000
+
+    let url: URL
+    init(url: URL) { self.url = url }
+
+    static var defaultURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Mnemo", isDirectory: true)
+                   .appendingPathComponent("reviews.jsonl")
+    }
+
+    /// One JSON object per line, appended — a session never rewrites history.
+    func append(_ events: [ReviewEvent]) {
+        guard !events.isEmpty else { return }
+        let enc = JSONEncoder()
+        var blob = Data()
+        for e in events {
+            guard let d = try? enc.encode(e) else { continue }
+            blob.append(d); blob.append(0x0A)
+        }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: url.path) {
+            try? blob.write(to: url)
+            return
+        }
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(blob)
+            try? h.close()
+        }
+    }
+
+    /// All events, oldest first. Unreadable lines are skipped.
+    func load() -> [ReviewEvent] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        let dec = JSONDecoder()
+        return data.split(separator: 0x0A).compactMap { try? dec.decode(ReviewEvent.self, from: Data($0)) }
+    }
+
+    /// Drops the oldest events beyond `maxEvents`.
+    func trimIfNeeded() {
+        let all = load()
+        guard all.count > ReviewLog.maxEvents else { return }
+        try? FileManager.default.removeItem(at: url)
+        append(Array(all.suffix(ReviewLog.maxEvents)))
+    }
+
+    func clear() { try? FileManager.default.removeItem(at: url) }
+}
+
+/// What the review log says about memory.
+struct MemoryStats: Equatable {
+    struct Bucket: Equatable { var label: String; var reviews: Int; var recalled: Int
+        var rate: Double { reviews > 0 ? Double(recalled) / Double(reviews) : 0 } }
+    struct Missed: Equatable { var front: String; var count: Int }
+
+    var totalAnswers = 0
+    /// Share of due reviews answered correctly — true retention.
+    var reviews30 = 0, recalled30 = 0
+    var reviewsAll = 0, recalledAll = 0
+    var buckets: [Bucket] = []
+    var topMissed: [Missed] = []
+    /// Answers per day, last 30 days, oldest first.
+    var daily: [Int] = []
+
+    var retention30: Double? { reviews30 > 0 ? Double(recalled30) / Double(reviews30) : nil }
+    var retentionAll: Double? { reviewsAll > 0 ? Double(recalledAll) / Double(reviewsAll) : nil }
+
+    static let bucketBounds: [(String, ClosedRange<Int>)] =
+        [("1–2", 1...2), ("3–7", 3...7), ("8–30", 8...30), ("31+", 31...Int.max)]
+
+    init() {}
+
+    init(events: [ReviewEvent], now: Date = Date()) {
+        totalAnswers = events.count
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: now)
+        let from30 = cal.date(byAdding: .day, value: -29, to: today)!
+        var perBucket = MemoryStats.bucketBounds.map { Bucket(label: $0.0, reviews: 0, recalled: 0) }
+        var missed: [String: Int] = [:]
+        var perDay = [Int](repeating: 0, count: 30)
+        for e in events {
+            if e.date >= from30,
+               let d = cal.dateComponents([.day], from: from30, to: cal.startOfDay(for: e.date)).day,
+               d >= 0 && d < 30 { perDay[d] += 1 }
+            if !e.correct { missed[e.front, default: 0] += 1 }
+            guard e.wasDue else { continue }
+            reviewsAll += 1; if e.correct { recalledAll += 1 }
+            if e.date >= from30 { reviews30 += 1; if e.correct { recalled30 += 1 } }
+            if let iv = e.intervalBefore,
+               let b = MemoryStats.bucketBounds.firstIndex(where: { $0.1.contains(iv) }) {
+                perBucket[b].reviews += 1
+                if e.correct { perBucket[b].recalled += 1 }
+            }
+        }
+        buckets = perBucket
+        daily = perDay
+        topMissed = missed.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(5).map { Missed(front: $0.key, count: $0.value) }
     }
 }

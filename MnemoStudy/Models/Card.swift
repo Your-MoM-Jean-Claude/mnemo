@@ -59,9 +59,40 @@ struct Card: Identifiable, Codable, Equatable, Sendable {
         guard !typed.isEmpty else { return .wrong }
         let clean = options.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         if clean.contains(typed) { return .exact }
-        guard accentTolerant else { return .wrong }
-        let folded = fold(typed)
-        return clean.contains { fold($0) == folded } ? .accentSlip : .wrong
+        if accentTolerant {
+            let folded = fold(typed)
+            if clean.contains(where: { fold($0) == folded }) { return .accentSlip }
+        }
+        // One slip of the finger on a longer word: a letter missing, extra,
+        // wrong or two letters swapped. Short words are left out — one letter
+        // there is usually a different word.
+        let norm: (String) -> String = accentTolerant ? fold : { $0 }
+        let t = norm(typed)
+        let near = clean.contains { opt in
+            let o = norm(opt)
+            return o.count >= typoMinLength && editDistanceIsOne(t, o)
+        }
+        return near ? .typo : .wrong
+    }
+
+    static let typoMinLength = 4
+
+    /// True when `a` and `b` differ by exactly one insertion, deletion,
+    /// substitution or swap of two neighbouring characters.
+    static func editDistanceIsOne(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        if x == y || abs(x.count - y.count) > 1 { return false }
+        if x.count == y.count {
+            let diff = x.indices.filter { x[$0] != y[$0] }
+            if diff.count == 1 { return true }
+            if diff.count == 2, diff[1] == diff[0] + 1,
+               x[diff[0]] == y[diff[1]], x[diff[1]] == y[diff[0]] { return true }
+            return false
+        }
+        let (long, short) = x.count > y.count ? (x, y) : (y, x)
+        var i = 0
+        while i < short.count && long[i] == short[i] { i += 1 }
+        return Array(long[(i + 1)...]) == Array(short[i...])
     }
 
     /// Lower-case, accents removed: "Květináč" → "kvetinac".
@@ -74,7 +105,8 @@ struct Card: Identifiable, Codable, Equatable, Sendable {
 enum AnswerMatch: Equatable {
     case exact
     case accentSlip     // right word, wrong or missing accents — counted as correct
+    case typo           // one letter off — shown as "almost", counted as a mistake
     case wrong
 
-    var isCorrect: Bool { self != .wrong }
+    var isCorrect: Bool { self == .exact || self == .accentSlip }
 }

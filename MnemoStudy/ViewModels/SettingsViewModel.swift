@@ -177,6 +177,12 @@ class SettingsViewModel: ObservableObject {
 
     private var snoozeUntil: Date?
 
+    /// Cards SRS has due by a given moment — set by the app from the library.
+    /// When it is known, a reminder says how many cards are waiting instead of
+    /// a generic nudge. Counts reflect today's plan; studying earlier lowers
+    /// them, and the window is rescheduled each time the app goes to background.
+    var dueForecast: ((Date) -> Int)?
+
     // Schedule a rolling window of individual notifications, each with a
     // RANDOM message — so reminders actually vary (a single repeating trigger
     // would freeze one message). Refreshed on launch and whenever times change.
@@ -206,7 +212,10 @@ class SettingsViewModel: ObservableObject {
 
                 let content = UNMutableNotificationContent()
                 content.title = "Mnemo Study"
-                content.body  = messages.randomElement() ?? "📚"
+                let due = srsActive ? (dueForecast?(fireDate) ?? 0) : 0
+                content.body  = due > 0
+                    ? settings.language.reminderDue(due)
+                    : (messages.randomElement() ?? "📚")
                 content.sound = .default
                 let trigComps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
                 let trigger = UNCalendarNotificationTrigger(dateMatching: trigComps, repeats: false)

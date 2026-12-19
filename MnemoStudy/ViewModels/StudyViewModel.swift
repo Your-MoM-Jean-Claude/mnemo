@@ -8,11 +8,14 @@ class StudyViewModel: ObservableObject {
     @Published var lastAnswerCorrect: Bool = false
     /// Last typed answer was accepted only thanks to accent tolerance.
     @Published var lastAnswerAccentSlip: Bool = false
+    /// Last typed answer was one letter off — shown as "almost".
+    @Published var lastAnswerTypo: Bool = false
 
     private(set) var config: StudyConfig
     private(set) var deck: Deck
 
     private var queue: [SessionItem] = []
+    private var drawStep: Int = 0
     private var completedCount: Int  = 0
     private var pendingCards: [Card] = []
 
@@ -118,7 +121,18 @@ class StudyViewModel: ObservableObject {
             if !noRepeat.isEmpty { ready = noRepeat }
         }
 
-        return config.order == .random ? ready.randomElement() : ready.first
+        // In fixed order, the card that has waited longest goes next. Taking
+        // simply the first ready card starved the last card of a batch: while
+        // you kept missing words, earlier cards came off cooldown first every
+        // time and the fifth word could go a dozen turns without appearing.
+        let pick = config.order == .random
+            ? ready.randomElement()
+            : ready.min { $0.lastShownStep < $1.lastShownStep }
+        if let p = pick, let i = queue.firstIndex(where: { $0.id == p.id }) {
+            drawStep += 1
+            queue[i].lastShownStep = drawStep
+        }
+        return pick
     }
 
     /// Ends the session where it stands and hands control to the results screen.
@@ -158,6 +172,7 @@ class StudyViewModel: ObservableObject {
         wrongCardIDs.removeAll()
         cardAdjustedTimes.removeAll()
         lastCardID        = nil
+        drawStep          = 0
         showResult        = false
         lastAnswerCorrect = false
         isSessionFinished = false
@@ -170,13 +185,24 @@ class StudyViewModel: ObservableObject {
     func submitTyping(_ input: String) {
         guard let item = currentItem else { return }
         let match = item.card.check(input, reversed: reversed(item), accentTolerant: config.accentTolerant)
-        handleResult(item: item, correct: match.isCorrect)
         lastAnswerAccentSlip = match == .accentSlip
+        lastAnswerTypo       = match == .typo
+        // "Almost" is shown differently, but it is a mistake like any other.
+        handleResult(item: item, correct: match.isCorrect)
+    }
+
+    private func recordTime(_ item: SessionItem) {
+        if cardAdjustedTimes[item.card.id] == nil {
+            let elapsed = min(Date().timeIntervalSince(cardAppearTime), StudyViewModel.maxAnswerTime)
+            let wordLen = max(item.card.front.count, item.card.back.count)
+            cardAdjustedTimes[item.card.id] = SRSRating.adjustedTime(elapsed: elapsed, wordLen: wordLen)
+        }
     }
 
     func submitShow(knows: Bool) {
         guard let item = currentItem else { return }
         lastAnswerAccentSlip = false
+        lastAnswerTypo       = false
         handleResult(item: item, correct: knows)
     }
 
@@ -184,6 +210,7 @@ class StudyViewModel: ObservableObject {
         guard let item = currentItem else { return }
         let correct = resolveAnswer(item: item, userInput: nil, choice: choice)
         lastAnswerAccentSlip = false
+        lastAnswerTypo       = false
         handleResult(item: item, correct: correct)
     }
 
@@ -225,11 +252,7 @@ class StudyViewModel: ObservableObject {
         // Only the FIRST attempt counts: later attempts come a few cards after
         // the card was just shown, so they are fast by construction and rated
         // every card "easy".
-        if cardAdjustedTimes[item.card.id] == nil {
-            let elapsed = min(Date().timeIntervalSince(cardAppearTime), StudyViewModel.maxAnswerTime)
-            let wordLen = max(item.card.front.count, item.card.back.count)
-            cardAdjustedTimes[item.card.id] = SRSRating.adjustedTime(elapsed: elapsed, wordLen: wordLen)
-        }
+        recordTime(item)
 
         guard let idx = queue.firstIndex(where: { $0.id == item.id }) else { return }
 

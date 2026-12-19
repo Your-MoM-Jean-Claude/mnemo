@@ -6,6 +6,7 @@ struct StatisticsView: View {
 
     @State private var showAccuracyDetail  = false
     @State private var showSessionsDetail  = false
+    @State private var memory = MemoryStats()
 
     var lang: AppLanguage { settings.language }
 
@@ -136,8 +137,11 @@ struct StatisticsView: View {
                             WeeklyChart()
                                 .padding(.horizontal)
 
+                            if memory.totalAnswers > 0 { memoryCard }
+
                         }
                         .padding(.top, 16).padding(.bottom, 32)
+                        .task { memory = MemoryStats(events: ReviewLog.shared.load()) }
                     }
                 }
             }
@@ -218,5 +222,67 @@ struct WeeklyChart: View {
             .frame(height: 60)
         }
         .padding(14).glassCard()
+    }
+}
+
+
+// MARK: - Memory (from the review log)
+
+extension StatisticsView {
+    @ViewBuilder
+    var memoryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(lang.statsMemoryTitle, systemImage: "brain.head.profile")
+                .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(memory.retention30.map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.mnemoGreenBright)
+                Text(lang.statsRetention(reviews: memory.reviews30))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if memory.reviews30 == 0 {
+                Text(lang.statsRetentionEmpty)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if memory.buckets.contains(where: { $0.reviews > 0 }) {
+                Text(lang.statsByInterval)
+                    .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                ForEach(memory.buckets.filter { $0.reviews > 0 }, id: \.label) { b in
+                    HStack(spacing: 10) {
+                        Text("\(b.label) \(lang.statsDaysShort)")
+                            .font(.caption).foregroundStyle(.white).frame(width: 70, alignment: .leading)
+                        ProgressBar(progress: b.rate, color: .mnemoGreen, height: 6)
+                        Text("\(Int((b.rate * 100).rounded())) % · \(b.reviews)")
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 80, alignment: .trailing)
+                    }
+                }
+            }
+
+            if !memory.topMissed.isEmpty {
+                Text(lang.statsTopMissed)
+                    .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                ForEach(memory.topMissed, id: \.front) { m in
+                    HStack {
+                        Text(m.front).foregroundStyle(.white).lineLimit(1)
+                        Spacer()
+                        Text("\(m.count)×").foregroundStyle(.orange).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                }
+            }
+
+            Text(lang.statsAnswersLogged(memory.totalAnswers))
+                .font(.caption2).foregroundStyle(.secondary)
+                .padding(.top, 2)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+        .padding(.horizontal)
     }
 }

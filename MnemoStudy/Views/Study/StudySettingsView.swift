@@ -37,7 +37,7 @@ struct StudySettingsView: View {
     /// remembered "quiz" choice for every other deck.
     /// SRS narrows a deck session to due cards + a daily dose of new ones.
     /// Temporary "mistakes" decks are drills and always run whole.
-    private var srsMode: Bool { settings.srsActive && !deck.isTemporary }
+    private var srsMode: Bool { settings.srsActive && !deck.isTemporary && !deck.isMistakeBox }
     private var srsQueue: SRSQueue {
         SRSQueue.build(cards: deck.cards, stats: library.stats(for: deck.id).cardStats,
                        newLimit: settings.settings.newCardsPerDay)

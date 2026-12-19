@@ -110,7 +110,8 @@ struct StudyView: View {
                                 correctText: vm.currentBack,
                                 userAnswer: lastUserAnswer,
                                 lang: lang,
-                                accentSlip: vm.lastAnswerAccentSlip)
+                                accentSlip: vm.lastAnswerAccentSlip,
+                                typo: vm.lastAnswerTypo)
                             .allowsHitTesting(false)
                         }
                     }

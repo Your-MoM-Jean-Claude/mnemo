@@ -377,15 +377,17 @@ struct AnswerFeedbackOverlay: View {
     var userAnswer: String = ""
     var lang: AppLanguage
     var accentSlip: Bool = false
+    var typo: Bool = false
 
     private var feedbackColor: Color {
+        typo ? Color(red: 0.62, green: 0.42, blue: 0.12) :
         isCorrect
             ? Color(red: 0.18, green: 0.48, blue: 0.32)
             : Color(red: 0.58, green: 0.16, blue: 0.16)
     }
 
     private var showUserAnswer: Bool {
-        !isCorrect && !userAnswer.trimmingCharacters(in: .whitespaces).isEmpty
+        !isCorrect && !typo && !userAnswer.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     var body: some View {
@@ -400,10 +402,10 @@ struct AnswerFeedbackOverlay: View {
             // the keyboard up). The colored area below stays empty.
             VStack(spacing: 14) {
                 VStack(spacing: 6) {
-                    Image(systemName: isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    Image(systemName: typo ? "pencil.circle.fill" : (isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill"))
                         .font(.system(size: 40))
                         .foregroundStyle(.white.opacity(0.92))
-                    Text(isCorrect ? lang.studyCorrect : lang.studyWrong)
+                    Text(typo ? lang.studyTypo : (isCorrect ? lang.studyCorrect : lang.studyWrong))
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                 }
@@ -423,6 +425,18 @@ struct AnswerFeedbackOverlay: View {
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
+
+                    if typo {
+                        VStack(spacing: 2) {
+                            Text(lang.studyTypoHint)
+                                .font(.caption2).foregroundStyle(.white.opacity(0.75))
+                            Text(userAnswer)
+                                .font(.system(size: 16, weight: .medium, design: .rounded))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.top, 6)
+                    }
 
                     if isCorrect && accentSlip {
                         VStack(spacing: 2) {

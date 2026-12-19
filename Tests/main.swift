@@ -35,6 +35,9 @@ func resetStores() {
     #if !canImport(Darwin)
     NSUbiquitousKeyValueStore.default.storage = [:]
     #endif
+    ReviewLog.shared = ReviewLog(url: FileManager.default.temporaryDirectory
+        .appendingPathComponent("mnemo-test-reviews-\(ProcessInfo.processInfo.processIdentifier).jsonl"))
+    ReviewLog.shared.clear()
 }
 
 func cards(_ n: Int, prefix: String = "w") -> [Card] {
@@ -290,7 +293,13 @@ test("answers: accent tolerance") {
     check(c.check("květináč", reversed: false, accentTolerant: true) == .exact, "exact")
     check(c.check("KVETINAC", reversed: false, accentTolerant: true) == .accentSlip, "no accents → slip")
     check(c.check("kvetinac", reversed: false, accentTolerant: false) == .wrong, "tolerance off → wrong")
-    check(c.check("kvetinak", reversed: false, accentTolerant: true) == .wrong, "real typo stays wrong")
+    check(c.check("kvetinak", reversed: false, accentTolerant: true) == .typo, "one letter off → typo")
+    check(c.check("kvetnak", reversed: false, accentTolerant: true) == .wrong, "two letters off → wrong")
+    check(c.check("hrenc", reversed: false, accentTolerant: true) == .typo, "swapped neighbours → typo")
+    check(c.check("hrnc", reversed: false, accentTolerant: true) == .typo, "missing letter → typo")
+    let short = Card(front: "x", back: "kos")
+    check(short.check("kot", reversed: false, accentTolerant: true) == .wrong, "short words: no typo leniency")
+    check(!AnswerMatch.typo.isCorrect, "typo is not correct")
     let r = Card(front: "café", back: "kavárna")
     check(r.check("cafe", reversed: true, accentTolerant: true) == .accentSlip, "reverse direction too")
     check(Card.fold("Žluťoučký kůň") == "zlutoucky kun", "fold czech")
@@ -340,35 +349,62 @@ test("study: SRS session holds only the queue") {
 
 // MARK: - Library: temp decks and stats
 
-test("temp deck: created under parent for wrong answers") {
+test("mistakes: wrong answers land in the permanent mistakes folder") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.settings.language = .cs
+    let d = Deck(name: "P", cards: cards(4)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id, d.cards[1].id]), settings: s)
+    let box = lib.mistakeDecks
+    check(box.count == 1 && box[0].cards.count == 2, "one mistakes deck with 2 cards")
+    check(box[0].name == "Chyby 1" && box[0].folderID == MistakeBox.folderID, "named + filed")
+    check(lib.folders.contains { $0.id == MistakeBox.folderID && $0.name == "Chybná slovíčka" }, "folder exists")
+    check(!lib.decks.contains { $0.isTemporary }, "no temporary decks any more")
+}
+
+test("mistakes: same word twice is filed once; mistakes inside the box are not re-filed") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     let d = Deck(name: "P", cards: cards(4)); lib.decks = [d]
     lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
-    let temps = lib.decks.filter { $0.isTemporary }
-    check(temps.count == 1 && temps[0].parentDeckID == d.id && temps[0].cards.count == 1, "one temp deck, one card")
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
+    let box = lib.mistakeDecks[0]
+    check(box.cards.count == 1, "still one card")
+    lib.recordSession(result: result(deck: box, wrong: [box.cards[0].id]), settings: s)
+    check(lib.mistakeDecks.count == 1 && lib.mistakeDecks[0].cards.count == 1, "box unchanged")
 }
 
-test("temp deck: studying it with mistakes does not spawn hidden temp-of-temp decks") {
+test("mistakes: cards stay after correct answers; 40 per deck, then the next deck") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
-    let d = Deck(name: "P", cards: cards(4)); lib.decks = [d]
-    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
-    let temp = lib.decks.first { $0.isTemporary }!
-    lib.recordSession(result: result(deck: temp, wrong: [temp.cards[0].id]), settings: s)
-    let temps = lib.decks.filter { $0.isTemporary }
-    check(temps.count == 1, "still exactly one temp deck, got \(temps.count)")
-    check(temps.allSatisfy { $0.parentDeckID == d.id }, "every temp deck hangs off a real deck")
+    let d = Deck(name: "Big", cards: cards(95)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d, wrong: Set(d.cards.map { $0.id })), settings: s)
+    check(lib.mistakeDecks.map { $0.cards.count } == [40, 40, 15], "40 + 40 + 15")
+    check(lib.mistakeDecks.map { $0.mistakeBoxIndex } == [1, 2, 3], "numbered")
+    let box = lib.mistakeDecks[0]
+    for _ in 0..<5 { lib.recordSession(result: result(deck: box), settings: s) }
+    check(lib.mistakeDecks[0].cards.count == 40, "nothing removed automatically")
+    lib.deleteDeck(id: lib.mistakeDecks[2].id)
+    let more = Deck(name: "M", cards: cards(3, prefix: "m")); lib.decks.append(more)
+    lib.recordSession(result: result(deck: more, wrong: Set(more.cards.map { $0.id })), settings: s)
+    check(lib.mistakeDecks.last?.mistakeBoxIndex == 3 && lib.mistakeDecks.last?.cards.count == 3, "new deck 3 after deleting old 3")
+    check(lib.customDeckCount == 2, "mistake decks are not own decks, got \(lib.customDeckCount)")
 }
 
-test("temp deck: 3 correct in a row retires the card, empty deck disappears") {
-    let lib = LibraryViewModel(); let s = SettingsViewModel()
-    let d = Deck(name: "P", cards: cards(2)); lib.decks = [d]
+test("mistakes: old temporary decks migrate into the box") {
+    let lib = LibraryViewModel()
+    let d = Deck(name: "P", cards: cards(3))
+    var t = Deck(name: "P", cards: [d.cards[0], d.cards[1]]); t.isTemporary = true; t.parentDeckID = d.id
+    lib.decks = [d, t]; lib.deckStats[t.id] = DeckStats(deckID: t.id)
+    lib.migrateTemporaryDecks(lang: .en)
+    check(!lib.decks.contains { $0.isTemporary } && lib.deckStats[t.id] == nil, "temp deck + stats gone")
+    check(lib.mistakeDecks.count == 1 && lib.mistakeDecks[0].cards.count == 2 && lib.mistakeDecks[0].name == "Mistakes 1", "cards moved")
+}
+
+test("mistakes: decks are not SRS-scheduled and not in daily review") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
     lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
-    for _ in 0..<3 {
-        guard let temp = lib.decks.first(where: { $0.isTemporary }) else { break }
-        lib.recordSession(result: result(deck: temp), settings: s)
-    }
-    check(!lib.decks.contains { $0.isTemporary }, "temp deck gone")
-    check(lib.deckStats.keys.allSatisfy { id in lib.decks.contains { $0.id == id } }, "no orphan stats")
+    let box = lib.mistakeDecks[0]
+    lib.recordSession(result: result(deck: box), settings: s)
+    check(lib.stats(for: box.id).cardStats.values.allSatisfy { $0.srsDueDate == nil }, "no schedule")
+    check(lib.dueCount(for: box) == 0, "no badge")
 }
 
 test("stats: a session for a deck that no longer exists leaves no orphan stats") {
@@ -385,12 +421,13 @@ test("stats: only answered cards get card stats") {
     check(lib.stats(for: d.id).cardStats.count == 2, "2 card stats")
 }
 
-test("stats: delete deck removes its temp deck and both stats") {
+test("stats: deleting a deck keeps its words in the mistakes folder, drops its stats") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
     lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
     lib.deleteDeck(id: d.id)
-    check(lib.decks.isEmpty && lib.deckStats.isEmpty, "all gone")
+    check(lib.decks.allSatisfy { $0.isMistakeBox } && lib.decks.count == 1, "only the mistakes deck left")
+    check(lib.deckStats[d.id] == nil, "deck stats gone")
 }
 
 test("srs: review count agrees with review list") {
@@ -434,13 +471,14 @@ test("import: empty name falls back to something readable") {
     check(lib.decks.first.map { !$0.name.isEmpty } ?? false, "deck has a name")
 }
 
-test("folders: move deck in takes its temp deck along") {
+test("folders: moving a deck leaves the mistakes folder alone") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     let d = Deck(name: "P", cards: cards(2)); lib.decks = [d]
     lib.addFolder(name: "F"); let f = lib.folders[0]
     lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
     lib.moveDeck(id: d.id, toFolder: f.id)
-    check(lib.decks.allSatisfy { $0.folderID == f.id }, "deck + temp moved")
+    check(lib.deck(id: d.id)?.folderID == f.id, "deck moved")
+    check(lib.mistakeDecks.allSatisfy { $0.folderID == MistakeBox.folderID }, "mistakes stayed")
 }
 
 test("folders: reorder keeps sortOrder in step") {
@@ -451,16 +489,15 @@ test("folders: reorder keeps sortOrder in step") {
     check(lib.folders.map { $0.sortOrder } == [0, 1, 2], "sortOrder renumbered")
 }
 
-test("folders: delete with contents removes decks, temp decks and stats") {
+test("folders: delete with contents removes decks and stats, mistakes stay") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     lib.addFolder(name: "F"); let f = lib.folders[0]
     var d = Deck(name: "P", cards: cards(2)); d.folderID = f.id; lib.decks = [d]
     lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
     lib.deleteFolder(id: f.id)
-    check(lib.decks.isEmpty && lib.folders.isEmpty && lib.deckStats.isEmpty, "everything gone")
+    check(!lib.decks.contains { $0.id == d.id } && lib.deckStats[d.id] == nil, "deck + stats gone")
+    check(lib.folders.map { $0.id } == [MistakeBox.folderID] && lib.mistakeDecks.count == 1, "mistakes folder kept")
 }
-
-// MARK: - Persistence
 
 test("persistence: save → reload restores everything") {
     let s = SettingsViewModel()
@@ -616,8 +653,8 @@ test("folders: delete but keep decks moves them to the top level with stats") {
     let d = lib.addDeck(name: "D", folderID: f, cards: cards(3))!
     lib.recordSession(result: result(deck: lib.deck(id: d)!, wrong: [lib.deck(id: d)!.cards[0].id]), settings: s)
     lib.deleteFolder(id: f, keepDecks: true)
-    check(lib.folders.isEmpty, "folder gone")
-    check(lib.decks.count == 2 && lib.decks.allSatisfy { $0.folderID == nil }, "deck + its temp deck now unfiled")
+    check(!lib.folders.contains { $0.id == f }, "folder gone")
+    check(lib.deck(id: d)?.folderID == nil, "deck now unfiled")
     check(lib.deckStats[d] != nil, "stats kept")
 }
 
@@ -630,7 +667,6 @@ test("folders: bulk move takes temp decks along") {
     lib.recordSession(result: result(deck: lib.deck(id: a)!, wrong: [lib.deck(id: a)!.cards[0].id]), settings: s)
     lib.moveDecks(ids: [a, b], toFolder: f)
     check(lib.decks(inFolder: f).map { $0.name } == ["A", "B"], "A and B in folder")
-    check(lib.tempDeck(for: a)?.folderID == f, "A's wrong-answers deck followed")
     check(lib.decks(inFolder: nil).map { $0.name } == ["C"], "C stayed")
 }
 
@@ -641,8 +677,8 @@ test("folders: bulk delete removes temp decks and stats") {
     let c = lib.addDeck(name: "C", cards: cards(2))!
     lib.recordSession(result: result(deck: lib.deck(id: a)!, wrong: [lib.deck(id: a)!.cards[0].id]), settings: s)
     lib.deleteDecks(ids: [a, b])
-    check(lib.decks.map { $0.id } == [c], "only C left")
-    check(lib.deckStats.isEmpty, "no stats left behind")
+    check(lib.decks.filter { !$0.isMistakeBox }.map { $0.id } == [c], "only C left")
+    check(lib.deckStats[a] == nil && lib.deckStats[b] == nil, "no stats left behind")
 }
 
 test("folders: reorder inside a folder leaves other decks in place") {
@@ -666,12 +702,12 @@ test("folders: list reorder of folders") {
     check(lib.folders.map { $0.name } == ["B", "C", "A"], "A moved to the end")
 }
 
-test("decks: rename renames the wrong-answers deck too; blank rename refused") {
+test("decks: rename leaves the mistakes deck alone; blank rename refused") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     let a = lib.addDeck(name: "Old", cards: cards(2))!
     lib.recordSession(result: result(deck: lib.deck(id: a)!, wrong: [lib.deck(id: a)!.cards[0].id]), settings: s)
     lib.renameDeck(id: a, name: "New")
-    check(lib.decks.allSatisfy { $0.name == "New" }, "both renamed")
+    check(lib.deck(id: a)?.name == "New" && lib.mistakeDecks[0].name == "Mistakes 1", "only the deck renamed")
     lib.renameDeck(id: a, name: "   ")
     check(lib.deck(id: a)?.name == "New", "blank rename ignored")
 }
@@ -862,7 +898,85 @@ test("gate: temp decks and starter decks do not count as own decks") {
     let lib = LibraryViewModel(); let s = SettingsViewModel()
     let a = lib.addDeck(name: "A", cards: cards(2))!
     lib.recordSession(result: result(deck: lib.deck(id: a)!, wrong: [lib.deck(id: a)!.cards[0].id]), settings: s)
-    check(lib.customDeckCount == 1, "temp deck not counted, got \(lib.customDeckCount)")
+    check(lib.customDeckCount == 1, "mistakes deck not counted, got \(lib.customDeckCount)")
+}
+
+// MARK: - Review log, memory stats, reminder forecast (build 50)
+
+test("log: every answered card is logged with its SRS context") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(3)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
+    var ev = ReviewLog.shared.load()
+    check(ev.count == 3, "3 events, got \(ev.count)")
+    check(ev.filter { !$0.correct }.map { $0.cardID } == [d.cards[0].id], "the wrong one")
+    check(ev.allSatisfy { !$0.wasDue && $0.intervalBefore == nil && $0.intervalAfter != nil }, "new cards: not due, now scheduled")
+    let id = d.cards[1].id
+    lib.deckStats[d.id]!.cardStats[id]!.srsDueDate = Date(timeIntervalSinceNow: -60)
+    lib.recordSession(result: result(deck: d, answered: [d.cards[1]]), settings: s)
+    ev = ReviewLog.shared.load()
+    check(ev.count == 4 && ev.last!.wasDue && (ev.last!.intervalBefore ?? 0) >= 3, "due review logged with its gap")
+}
+
+test("memory: retention, gap buckets and most-missed words") {
+    let now = Date()
+    func e(_ ok: Bool, due: Bool, gap: Int?, front: String, daysAgo: Int = 0) -> ReviewEvent {
+        ReviewEvent(date: now.addingTimeInterval(Double(-daysAgo) * 86400), cardID: UUID(), deckID: UUID(),
+                    front: front, correct: ok, wasDue: due, intervalBefore: gap, intervalAfter: nil, seconds: 3)
+    }
+    let ev = [e(true, due: true, gap: 3, front: "a"), e(true, due: true, gap: 3, front: "b"),
+              e(false, due: true, gap: 3, front: "c"), e(true, due: true, gap: 20, front: "d"),
+              e(false, due: false, gap: nil, front: "c"), e(false, due: false, gap: nil, front: "x"),
+              e(false, due: true, gap: 40, front: "old", daysAgo: 60)]
+    let m = MemoryStats(events: ev, now: now)
+    check(m.reviews30 == 4 && m.recalled30 == 3, "30-day retention 3/4")
+    check(m.reviewsAll == 5, "all-time includes the old one")
+    check(m.buckets.first { $0.label == "3–7" }.map { $0.reviews == 3 && $0.recalled == 2 } ?? false, "3–7 bucket")
+    check(m.topMissed.first == MemoryStats.Missed(front: "c", count: 2), "c missed most")
+    check(m.daily.count == 30 && m.daily.last == 6, "today's answers counted")
+}
+
+test("reminder: forecast counts scheduled cards due by a date, not mistakes") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel(); s.srsActive = true
+    let d = Deck(name: "P", cards: cards(4)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
+    check(lib.dueCount(on: Date()) == 0, "nothing due now")
+    let in2 = Date(timeIntervalSinceNow: 86400 * 2)
+    check(lib.dueCount(on: in2) == 1, "the missed card is due tomorrow, got \(lib.dueCount(on: in2))")
+    check(lib.dueCount(on: Date(timeIntervalSinceNow: 86400 * 4)) == 4, "all within 4 days")
+}
+
+// MARK: - Import formats (build 50)
+
+test("import: Anki plain-text export with header, HTML and meta columns") {
+    let txt = """
+    #separator:tab
+    #html:true
+    #guid column:1
+    #notetype column:2
+    abc123\tBasic\tthe <b>house</b>\tdům<br>stavení\ttag1
+    def456\tBasic\t{{c1::cat}}[sound:cat.mp3]\tkočka&nbsp;\t
+    """
+    let c = try FileParser.parse(text: txt)
+    check(c.count == 2, "2 cards")
+    check(c[0].front == "the house" && c[0].back == "dům stavení", "html stripped: \(c[0].front) | \(c[0].back)")
+    check(c[1].front == "cat" && c[1].back == "kočka", "cloze + sound + entity: \(c[1].front) | \(c[1].back)")
+}
+
+test("import: Quizlet tab export and CSV with quotes") {
+    let q = try FileParser.parse(text: "dog\tpes\ncat\tkočka, kocour\n")
+    check(q.count == 2 && q[1].back == "kočka, kocour", "quizlet tab")
+    let csv = try FileParser.parse(text: "front,back,notes\n\"hello, hi\",\"ahoj \"\"čau\"\"\",x\nbye,nashle,\n")
+    check(csv.count == 3 && csv[1].front == "hello, hi" && csv[1].back == "ahoj \"čau\"", "csv quoting: \(csv.map { $0.front })")
+    let semi = try FileParser.parse(text: "jablko;apple\nhruška;pear")
+    check(semi.count == 2 && semi[1].back == "pear", "excel semicolon csv")
+    let multi = try FileParser.parse(text: "\"line one\nline two\",back\nx,y")
+    check(multi.count == 2 && multi[0].front == "line one line two", "newline inside quotes")
+}
+
+test("import: the classic ' - ' format still wins when most lines use it") {
+    let c = try FileParser.parse(text: "# My deck\nhello, hi - ahoj\ncat - kočka")
+    check(c.count == 2 && c[0].front == "hello, hi", "comma inside a dash line is not CSV")
 }
 
 // MARK: - Report

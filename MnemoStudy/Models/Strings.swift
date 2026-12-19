@@ -118,6 +118,31 @@ extension AppLanguage {
     var studyWrong: String           { t("Wrong",            "Špatně",            "Incorrecto") }
     var studyCorrectAnswer: String   { t("Correct answer:",  "Správná odpověď:",  "Respuesta correcta:") }
     var studyYourAnswer: String      { t("Your answer:",     "Tvoje odpověď:",    "Tu respuesta:") }
+    var statsMemoryTitle: String     { t("Memory", "Paměť", "Memoria") }
+    func statsRetention(reviews: Int) -> String {
+        t("of \(reviews) due reviews recalled (30 days)", "z \(reviews) opakování v termínu si pamatuješ (30 dní)", "de \(reviews) repasos a tiempo recordados (30 días)")
+    }
+    var statsRetentionEmpty: String  {
+        t("Appears once SRS cards come due.", "Ukáže se, až SRS karty přijdou na řadu.", "Aparece cuando toquen repasos SRS.")
+    }
+    var statsByInterval: String      { t("By gap since last review", "Podle odstupu od minula", "Según el tiempo desde el último repaso") }
+    var statsDaysShort: String       { t("d", "d", "d") }
+    var statsTopMissed: String       { t("Most missed", "Nejčastější chyby", "Más fallados") }
+    func statsAnswersLogged(_ n: Int) -> String {
+        t("\(n) answers in history (this device)", "\(n) odpovědí v historii (toto zařízení)", "\(n) respuestas en el historial (este dispositivo)")
+    }
+    func reminderDue(_ n: Int) -> String {
+        let cs = n == 1 ? "1 kartička" : (n < 5 ? "\(n) kartičky" : "\(n) kartiček")
+        return t("\(n) card\(n == 1 ? "" : "s") waiting for review today 🧠",
+                 "Dnes na tebe čeká \(cs) k opakování 🧠",
+                 "Hoy te esperan \(n) tarjeta\(n == 1 ? "" : "s") para repasar 🧠")
+    }
+    var mistakesFolderName: String   { t("Mistakes", "Chybná slovíčka", "Errores") }
+    func mistakesDeckName(_ n: Int) -> String { t("Mistakes \(n)", "Chyby \(n)", "Errores \(n)") }
+    var studyTypo: String            { t("Almost!", "Skoro!", "¡Casi!") }
+    var studyTypoHint: String        {
+        t("One letter off — counts as a mistake. You typed:", "Jedno písmeno vedle — počítá se jako chyba. Napsal(a) jsi:", "Una letra de diferencia — cuenta como error. Escribiste:")
+    }
     var studyAccentSlip: String      { t("Watch the accents", "Pozor na diakritiku", "Ojo con las tildes") }
 
     // MARK: - SRS daily queue / answer checking settings
@@ -194,9 +219,9 @@ extension AppLanguage {
     var settingsVersion: String      { t("Version",          "Verze",             "Versión") }
     var settingsFileFormats: String  { t("Supported file formats", "Podporované formáty souborů", "Formatos admitidos") }
     var settingsFileFormatsDesc: String {
-        t("Import .txt files with one pair per line:\nword - translation / alternative\n\nLines starting with # are ignored (comments).",
-          "Importujte .txt soubory s jedním párem na řádek:\nslovo - překlad / alternativa\n\nŘádky začínající # jsou ignorovány (komentáře).",
-          "Importa archivos .txt con un par por línea:\npalabra - traducción / alternativa\n\nLas líneas que empiezan por # se ignoran.")
+        t("Import .txt files with one pair per line:\nword - translation / alternative\n\nAlso works: CSV and tab-separated files (Excel, Numbers, Google Sheets), Quizlet export, and Anki: File → Export → “Notes in Plain Text”. The first two columns become the card.\n\nLines starting with # are ignored (comments).",
+          "Importujte .txt soubory s jedním párem na řádek:\nslovo - překlad / alternativa\n\nFunguje i: CSV a soubory s tabulátory (Excel, Numbers, Google Tabulky), export z Quizletu a Anki: Soubor → Exportovat → „Poznámky jako prostý text“. Karta vznikne z prvních dvou sloupců.\n\nŘádky začínající # jsou ignorovány (komentáře).",
+          "Importa archivos .txt con un par por línea:\npalabra - traducción / alternativa\n\nTambién: CSV y archivos con tabuladores (Excel, Numbers, Google Sheets), exportación de Quizlet y Anki: Archivo → Exportar → “Notas en texto plano”. Las dos primeras columnas forman la tarjeta.\n\nLas líneas que empiezan por # se ignoran.")
     }
 
     // MARK: - Paywall

@@ -13,6 +13,11 @@ struct Deck: Identifiable, Codable, Sendable {
     /// Marks the starter decks that builds 41–46 seeded. The app no longer ships
     /// them; `LibraryCleanup` removes any that are still around.
     var isBundled: Bool = false
+    /// Number of the "Mistakes" deck (1, 2, …) inside the mistakes folder;
+    /// nil for every ordinary deck. Added in build 50.
+    var mistakeBoxIndex: Int?
+
+    var isMistakeBox: Bool { mistakeBoxIndex != nil }
 
     init(id: UUID = UUID(), name: String, cards: [Card] = []) {
         self.id = id
@@ -35,6 +40,25 @@ struct Deck: Identifiable, Codable, Sendable {
         parentDeckID = try c.decodeIfPresent(UUID.self, forKey: .parentDeckID)
         sortOrder    = try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
         isBundled    = try c.decodeIfPresent(Bool.self, forKey: .isBundled) ?? false
+        mistakeBoxIndex = try c.decodeIfPresent(Int.self, forKey: .mistakeBoxIndex)
+    }
+}
+
+/// The permanent "Mistakes" folder: every word answered wrong lands in a deck
+/// of at most `deckCapacity` cards and stays until the user deletes it.
+/// Folder and deck ids are fixed so two devices build the same folder instead
+/// of two copies.
+enum MistakeBox {
+    static let folderID = UUID(uuidString: "6D6E656D-6F00-4000-8000-00000000C0DE")!
+    static let deckCapacity = 40
+    static let colorIndex = 6          // coral
+    static func deckID(_ n: Int) -> UUID {
+        UUID(uuidString: String(format: "6D6E656D-6F00-4000-8000-%012d", n))!
+    }
+    /// Same word = same front and back, ignoring case, accents and spaces.
+    static func key(_ c: Card) -> String {
+        Card.fold(c.front.trimmingCharacters(in: .whitespaces)) + "\u{1F}" +
+        Card.fold(c.back.trimmingCharacters(in: .whitespaces))
     }
 }
 

@@ -6,6 +6,7 @@ struct MnemoStudyApp: App {
     @StateObject private var settings = SettingsViewModel()
 
     @State private var showSplash = true
+    @Environment(\.scenePhase) private var scenePhase
 
     init() { MnemoAppearance.apply() }
 
@@ -39,6 +40,17 @@ struct MnemoStudyApp: App {
             .task {
                 // One small sample folder, once per Apple ID (see SampleLibrary).
                 library.seedSamplesIfNeeded(folderName: settings.language.sampleFolderName)
+                // Old per-deck "wrong answers" decks → the permanent mistakes folder.
+                library.migrateTemporaryDecks(lang: settings.language)
+                settings.dueForecast = { [weak lib = library] date in lib?.dueCount(on: date) ?? 0 }
+                if !settings.settings.notifications.isEmpty { settings.scheduleNotifications() }
+            }
+            .onChange(of: scenePhase) { phase in
+                // Reminders carry the number of due cards, so refresh them
+                // whenever the user leaves the app (after studying, usually).
+                if phase == .background && !settings.settings.notifications.isEmpty {
+                    settings.scheduleNotifications()
+                }
             }
         }
     }

@@ -415,7 +415,7 @@ class LibraryViewModel: ObservableObject {
     func dueReviewCards() -> [(card: Card, deckID: UUID)] {
         let now = Date()
         var result: [(Card, UUID, Date)] = []
-        for d in decks where !d.isTemporary {
+        for d in decks where !d.isTemporary && !d.isMistakeBox {
             let cs = deckStats[d.id]?.cardStats ?? [:]
             for card in d.cards {
                 if let due = cs[card.id]?.srsDueDate, due <= now {
@@ -433,7 +433,7 @@ class LibraryViewModel: ObservableObject {
     var dueReviewCount: Int {
         let now = Date()
         var n = 0
-        for d in decks where !d.isTemporary {
+        for d in decks where !d.isTemporary && !d.isMistakeBox {
             guard let cs = deckStats[d.id]?.cardStats else { continue }
             for card in d.cards {
                 if let due = cs[card.id]?.srsDueDate, due <= now { n += 1 }
@@ -486,6 +486,8 @@ class LibraryViewModel: ObservableObject {
         var stat = deckStats[result.deckID] ?? DeckStats(deckID: result.deckID)
         stat.apply(result)
 
+        let srsForDeck = srsEnabled && !studied.isMistakeBox && !studied.isTemporary
+        var events: [ReviewEvent] = []
         // Update per-card stats — ONLY for cards actually answered this session.
         // (A card is answered iff it has a recorded response time. Cards merely
         // present in the deck but not studied must not be counted.)
@@ -502,14 +504,23 @@ class LibraryViewModel: ObservableObject {
                 cs.consecutiveCorrect = 0
             }
             cs.lastAnswered = result.date
-            if srsEnabled && SRSEngine.shouldReschedule(before, correct: wasCorrect, now: result.date) {
+            if srsForDeck && SRSEngine.shouldReschedule(before, correct: wasCorrect, now: result.date) {
                 let rating = SRSRating.from(correct: wasCorrect, adjusted: adjusted,
                                             median: profile.median, calibrated: profile.isCalibrated)
                 cs = SRSEngine.update(cs, rating: rating, now: result.date)
                 if before?.srsDueDate == nil { cs.srsIntroduced = result.date }
             }
             stat.cardStats[card.id] = cs
+            let scheduledBefore = before?.srsDueDate != nil
+            events.append(ReviewEvent(
+                date: result.date, cardID: card.id, deckID: studied.id, front: card.front,
+                correct: wasCorrect,
+                wasDue: before?.srsDueDate.map { $0 <= result.date } ?? false,
+                intervalBefore: scheduledBefore ? before?.srsInterval : nil,
+                intervalAfter: cs.srsDueDate != nil ? cs.srsInterval : nil,
+                seconds: adjusted))
         }
+        ReviewLog.shared.append(events)
 
         // Feed the user's tempo profile (calibration runs over first sessions)
         if calibrate { settings.recordCalibration(result.correctAdjustedTimes) }
@@ -528,8 +539,9 @@ class LibraryViewModel: ObservableObject {
         // Handle wrong cards → temporary deck. Mistakes made while studying a
         // temp deck stay in that deck; building a temp deck *of* it produced a
         // hidden deck the library never shows and nothing ever deleted.
-        if !result.wrongCardIDs.isEmpty && !studied.isTemporary {
-            updateTemporaryDeck(for: result.deckID, wrongCardIDs: result.wrongCardIDs)
+        if !result.wrongCardIDs.isEmpty && !studied.isTemporary && !studied.isMistakeBox {
+            let wrong = studied.cards.filter { result.wrongCardIDs.contains($0.id) }
+            addToMistakeBox(wrong, lang: settings.settings.language)
         }
 
         // If this WAS a temp deck, remove cards answered correctly 3× in a row
@@ -574,6 +586,56 @@ class LibraryViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Mistakes folder
+
+    var mistakeDecks: [Deck] {
+        decks.filter { $0.isMistakeBox }.sorted { ($0.mistakeBoxIndex ?? 0) < ($1.mistakeBoxIndex ?? 0) }
+    }
+
+    /// Files the cards into the mistakes folder: skips words already there,
+    /// fills the last deck up to 40 cards, then opens the next one. Nothing is
+    /// ever removed automatically.
+    func addToMistakeBox(_ cards: [Card], lang: AppLanguage) {
+        var known = Set(mistakeDecks.flatMap { $0.cards.map(MistakeBox.key) })
+        let fresh = cards.filter { known.insert(MistakeBox.key($0)).inserted }
+        guard !fresh.isEmpty else { return }
+
+        if !folders.contains(where: { $0.id == MistakeBox.folderID }) {
+            folders.append(DeckFolder(id: MistakeBox.folderID, name: lang.mistakesFolderName,
+                                      sortOrder: folders.count, colorIndex: MistakeBox.colorIndex))
+        }
+        for card in fresh {
+            let copy = Card(front: card.front, back: card.back)
+            if let last = mistakeDecks.last,
+               last.cards.count < MistakeBox.deckCapacity,
+               let i = decks.firstIndex(where: { $0.id == last.id }) {
+                decks[i].cards.append(copy)
+                decks[i].folderID = MistakeBox.folderID
+            } else {
+                let n = (mistakeDecks.compactMap { $0.mistakeBoxIndex }.max() ?? 0) + 1
+                var d = Deck(id: MistakeBox.deckID(n), name: lang.mistakesDeckName(n), cards: [copy])
+                d.folderID = MistakeBox.folderID
+                d.mistakeBoxIndex = n
+                d.sortOrder = decks.count
+                decks.append(d)
+            }
+        }
+    }
+
+    /// Builds ≤49 kept mistakes in temporary decks hanging off each deck. Those
+    /// cards move into the mistakes folder once, and the temporary decks go.
+    func migrateTemporaryDecks(lang: AppLanguage) {
+        let temps = decks.filter { $0.isTemporary }
+        guard !temps.isEmpty else { return }
+        for t in temps {
+            addToMistakeBox(t.cards, lang: lang)
+            deckStats.removeValue(forKey: t.id)
+        }
+        decks.removeAll { $0.isTemporary }
+        renumberDecks()
+        save()
+    }
+
     private func cleanTemporaryDeck(id: UUID) {
         guard let tempIdx = decks.firstIndex(where: { $0.id == id }) else { return }
         // Use the temp deck's OWN stats — that's where studying it records progress.
@@ -594,7 +656,17 @@ class LibraryViewModel: ObservableObject {
     func deck(id: UUID) -> Deck? { decks.first { $0.id == id } }
 
     // User-created decks (excludes built-in bundled decks and temp decks)
-    var customDeckCount: Int { decks.filter { !$0.isTemporary && !$0.isBundled }.count }
+    var customDeckCount: Int { decks.filter { !$0.isTemporary && !$0.isBundled && !$0.isMistakeBox }.count }
+
+    /// Scheduled cards due by `date` — feeds the reminder text.
+    func dueCount(on date: Date) -> Int {
+        var n = 0
+        for d in decks where !d.isTemporary && !d.isMistakeBox {
+            guard let cs = deckStats[d.id]?.cardStats else { continue }
+            for card in d.cards { if let due = cs[card.id]?.srsDueDate, due <= date { n += 1 } }
+        }
+        return n
+    }
 
     func stats(for deckID: UUID) -> DeckStats { deckStats[deckID] ?? DeckStats(deckID: deckID) }
 
@@ -603,7 +675,7 @@ class LibraryViewModel: ObservableObject {
     /// version treated every never-studied card as due, so the badge advertised
     /// "50 due today" while the review button offered nothing.
     func dueCount(for deck: Deck) -> Int {
-        guard let cs = deckStats[deck.id]?.cardStats else { return 0 }
+        guard !deck.isMistakeBox, let cs = deckStats[deck.id]?.cardStats else { return 0 }
         let now = Date()
         return deck.cards.filter { card in
             guard let due = cs[card.id]?.srsDueDate else { return false }
