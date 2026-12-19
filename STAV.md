@@ -122,6 +122,16 @@ plná = můžeš). Vinětky, červené záblesky přes celou scénu a totemy pry
 Tutoriál přepsán na 3 stránky (branka, 5 s, kresli u sebe).
 Naslepo — na displeji jsem to neviděl.
 
+### 3. kolo (19. 12. 2026) — délka podle čekání + Pong odraz
+
+- **Inkoust vypnutý** (`StrokeRules.usesInk = false`). Délku čáry určuje
+  čekání od minulé: hned po pauze 20 mm, lineárně až 50 mm po 15 s
+  (`lengthAtCooldown/lengthMax/lengthFullAfter`). Delší tah se zkrátí od
+  začátku (`StrokeRules.clamp`). Linka u branky teď ukazuje povolenou délku.
+- **Odraz jako Pong** (`StrokeRules.pongBounce`, max 55°): směr určuje místo
+  zásahu, ne úhel příletu. Střed = kolmo od čáry, konce = šikmo ke konci.
+- Testy 74/74.
+
 ## Otevřené (z návrhu)
 
 - Životy, nebo body? Kolik inkoustu na kolo? Které světy v první verzi?

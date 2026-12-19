@@ -128,6 +128,51 @@ public enum StrokeRules {
     /// Nová čára smaže hráčovu předchozí, takže si nikdo nezabarikáduje pole.
     public static var oneStrokeAtATime = true
 
+    /// Inkoust jako brzda kreslení? **V Kuličce ne** — délku čáry místo něj
+    /// určuje, jak dlouho hráč čekal (`lengthAllowed`). Jedno měřítko místo dvou.
+    public static var usesInk = false
+
+    /// Délka čáry podle čekání: hned po pauze `lengthAtCooldown` mm, pak
+    /// roste lineárně až na `lengthMax` mm po `lengthFullAfter` s od minulé
+    /// čáry. Kdo šetří, má delší zeď; kdo kreslí často, krátké odrážky.
+    public static var lengthAtCooldown: Double = 20
+    public static var lengthMax: Double = 50
+    public static var lengthFullAfter: Double = 15
+
+    /// Kolik mm smí čára mít, když od minulé uběhlo `waited` sekund
+    /// (0 = ještě běží pauza).
+    public static func lengthAllowed(waited: Double) -> Double {
+        guard waited >= cooldown else { return 0 }
+        let span = max(0.001, lengthFullAfter - cooldown)
+        let f = min(1, (waited - cooldown) / span)
+        return lengthAtCooldown + (lengthMax - lengthAtCooldown) * f
+    }
+
+    /// Zkrátí rovnou čáru na nejvýš `maxLength` mm — od začátku tahu, směr
+    /// zůstává. Prst může táhnout dál, čára prostě nedoroste.
+    public static func clamp(_ points: [Vec2], maxLength: Double) -> [Vec2] {
+        guard points.count == 2 else { return points }
+        let a = points[0], b = points[1]
+        let length = a.distance(to: b)
+        guard length > maxLength, length > 1e-9 else { return points }
+        return [a, a + (b - a) * (maxLength / length)]
+    }
+
+    /// Odraz jako pálka v Pongu: kam kulička letí, určuje **místo zásahu**,
+    /// ne úhel příletu. Střed čáry ji pošle kolmo od čáry, konce šikmo až
+    /// o `pongMaxAngle` ke svému konci. Hráč tak míří bez oblouků.
+    public static var pongBounce = true
+    public static var pongMaxAngle: Double = 55 * Double.pi / 180
+
+    /// Směr po odrazu (jednotkový): `normal` míří na stranu, odkud kulička
+    /// přiletěla, `tangent` od začátku čáry ke konci, `t` je místo zásahu
+    /// podél čáry 0…1.
+    public static func pongDirection(normal: Vec2, tangent: Vec2, t: Double) -> Vec2 {
+        let u = max(-1, min(1, 2 * t - 1))
+        let angle = u * pongMaxAngle
+        return (normal * cos(angle) + tangent * sin(angle)).normalized
+    }
+
     /// Tvar, který se z tahu prstu opravdu položí: bez oblouků jen spojnice
     /// začátku a konce, s oblouky zjednodušená lomená čára.
     public static func shape(_ points: [Vec2]) -> [Vec2] {

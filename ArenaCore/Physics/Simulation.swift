@@ -203,14 +203,26 @@ public struct GameState: Equatable, Sendable {
         return 1 - min(1, strokeCooldownRemaining(player) / StrokeRules.cooldown)
     }
 
+    /// Kolik mm smí mít hráčova příští čára (0 = ještě běží pauza).
+    public func strokeLengthAllowance(_ player: Int) -> Double {
+        guard strokeReadyAt.indices.contains(player) else { return 0 }
+        let lastStroke = strokeReadyAt[player] - StrokeRules.cooldown
+        return StrokeRules.lengthAllowed(waited: realTime - lastStroke)
+    }
+
     /// Položí hráčovu čáru, pokud smí: uplynula pauza a má inkoust.
     /// Předchozí čáru téhož hráče smaže (`oneStrokeAtATime`) a spustí pauzu.
     /// Vrátí `false` a nic nezmění, když položit nejde.
     public mutating func commit(_ stroke: Stroke) -> Bool {
         let player = stroke.ownerIndex
         guard ink.indices.contains(player),
-              strokeCooldownRemaining(player) <= 0,
-              ink[player].spend(stroke.inkCost) else { return false }
+              strokeCooldownRemaining(player) <= 0 else { return false }
+        if StrokeRules.usesInk {
+            guard ink[player].spend(stroke.inkCost) else { return false }
+        } else {
+            // Délku hlídá čekání; malá rezerva na zaokrouhlení z prstu.
+            guard stroke.length <= strokeLengthAllowance(player) + 0.5 else { return false }
+        }
 
         if StrokeRules.oneStrokeAtATime {
             let mine = Set(strokes.filter { $0.ownerIndex == player }.map(\.id))
@@ -855,12 +867,32 @@ public struct Simulation {
                     // na druhou stranu, `heavyBall` mu ubere na síle.
                     let sign = aimSign(for: stroke.ownerIndex, in: state)
                     let weight = heaviness(for: stroke.ownerIndex, in: state)
-                    let reflected = state.ball.velocity.reflected(normal: hit.normal)
-                    let along = reflected - hit.normal * reflected.dot(hit.normal)
-                    let across = hit.normal * reflected.dot(hit.normal)
 
-                    state.ball.velocity = (across * weight + along * sign)
-                        * StrokeRules.bounceRestitution
+                    if StrokeRules.pongBounce, stroke.segments.count == 1 {
+                        // Pong: směr podle místa zásahu. Normála je kolmice
+                        // na čáru na straně, odkud kulička přiletěla (i když
+                        // trefila samý konec čáry).
+                        var normal = segment.normal
+                        let side = (state.ball.position - hit.point).dot(normal)
+                        if side < -1e-9 || (abs(side) <= 1e-9 && state.ball.velocity.dot(normal) > 0) {
+                            normal = -normal
+                        }
+                        let t = (hit.point - segment.a).dot(segment.direction)
+                            / max(1e-9, segment.length)
+                        let out = StrokeRules.pongDirection(normal: normal,
+                                                            tangent: segment.direction, t: t)
+                        let across = normal * out.dot(normal)
+                        let along = out - across
+                        state.ball.velocity = (across * weight + along * sign)
+                            * state.ball.speed * StrokeRules.bounceRestitution
+                    } else {
+                        let reflected = state.ball.velocity.reflected(normal: hit.normal)
+                        let along = reflected - hit.normal * reflected.dot(hit.normal)
+                        let across = hit.normal * reflected.dot(hit.normal)
+
+                        state.ball.velocity = (across * weight + along * sign)
+                            * StrokeRules.bounceRestitution
+                    }
                     events.append(.bouncedOffStroke(at: hit.point, strokeID: stroke.id))
                     consumed.insert(stroke.id)
 

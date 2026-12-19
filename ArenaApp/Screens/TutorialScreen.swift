@@ -23,9 +23,10 @@ struct TutorialScreen: View {
             demo: .goal),
         TutorialPage(
             title: "Jedna čára za 5 sekund",
-            body: "Táhni prstem a kulička se od rovné čáry odrazí. Oblouky nejsou — "
-                + "čára vede vždy rovně od začátku tahu ke konci. Nová čára smaže starou "
-                + "a další můžeš až za 5 sekund: ukazuje to linka uprostřed tvého displeje.",
+            body: "Čára vede vždy rovně od začátku tahu. Další můžeš až za 5 s "
+                + "(linka uprostřed displeje). Čím déle čekáš, tím delší smí být: "
+                + "hned 2 cm, po 15 s až 5 cm — ukazuje to linka u branky. "
+                + "Kam kulička odletí, určuje místo zásahu: střed rovně, konce šikmo.",
             demo: .bounce),
         TutorialPage(
             title: "Kresli jen u sebe",

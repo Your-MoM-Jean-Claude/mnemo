@@ -1296,6 +1296,68 @@ final class KulickaRulesTests: XCTestCase {
         XCTAssertEqual(table.drawZone(for: table.seats[0]).height, south.height / 2, accuracy: 1e-9)
     }
 
+    /// Délka čáry roste s čekáním: 20 mm hned po pauze, 50 mm po 15 s.
+    func testStrokeLengthGrowsWithWaiting() {
+        XCTAssertEqual(StrokeRules.lengthAllowed(waited: 4.9), 0)
+        XCTAssertEqual(StrokeRules.lengthAllowed(waited: 5), 20, accuracy: 1e-9)
+        XCTAssertEqual(StrokeRules.lengthAllowed(waited: 10), 35, accuracy: 1e-9)
+        XCTAssertEqual(StrokeRules.lengthAllowed(waited: 60), 50, accuracy: 1e-9)
+
+        var state = GameState(ball: Ball(position: .zero, velocity: .zero), playerCount: 2)
+        // Na začátku zápasu jako po pauze: 20 mm.
+        XCTAssertEqual(state.strokeLengthAllowance(0), 20, accuracy: 1e-9)
+        XCTAssertFalse(state.commit(stroke(1, owner: 0, from: .zero, to: Vec2(30, 0))),
+                       "Příliš dlouhá čára prošla")
+        state.realTime = 10
+        XCTAssertTrue(state.commit(stroke(2, owner: 0, from: .zero, to: Vec2(30, 0))))
+    }
+
+    /// Prst táhne dál, čára nedoroste: zkrátí se od začátku, směr drží.
+    func testClampKeepsStartAndDirection() {
+        let clamped = StrokeRules.clamp([Vec2(10, 10), Vec2(10, 60)], maxLength: 20)
+        XCTAssertEqual(clamped[0], Vec2(10, 10))
+        XCTAssertEqual(clamped[1].x, 10, accuracy: 1e-9)
+        XCTAssertEqual(clamped[1].y, 30, accuracy: 1e-9)
+    }
+
+    /// Pong: střed čáry posílá kolmo, konec šikmo ke svému konci.
+    func testPongDirectionDependsOnHitPoint() {
+        let n = Vec2(0, 1), t = Vec2(1, 0)
+        let mid = StrokeRules.pongDirection(normal: n, tangent: t, t: 0.5)
+        XCTAssertEqual(mid.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(mid.y, 1, accuracy: 1e-9)
+
+        let end = StrokeRules.pongDirection(normal: n, tangent: t, t: 1)
+        XCTAssertEqual(atan2(end.x, end.y), StrokeRules.pongMaxAngle, accuracy: 1e-9)
+        let start = StrokeRules.pongDirection(normal: n, tangent: t, t: 0)
+        XCTAssertEqual(atan2(start.x, start.y), -StrokeRules.pongMaxAngle, accuracy: 1e-9)
+    }
+
+    /// V simulaci: kulička přiletí šikmo do středu čáry a odletí kolmo,
+    /// ne zrcadlově — úhel příletu nerozhoduje.
+    func testBallLeavesStrokeCentreStraight() {
+        let table = duel()
+        var simulation = Simulation(geometry: ArenaBuilder.build(table: table, seed: 3))
+        let c = table.bounds.center
+        var state = GameState(ball: Ball(position: c + Vec2(-10.5, 12),
+                                         velocity: Vec2(40, -40)),
+                              playerCount: 2)
+        state.strokes = [stroke(1, owner: 0, from: c + Vec2(-10, 0), to: c + Vec2(10, 0))]
+
+        var bounced = false
+        for _ in 0..<240 {
+            let events = simulation.step(&state, dt: 1.0 / 120)
+            if events.contains(where: { if case .bouncedOffStroke = $0 { return true }; return false }) {
+                bounced = true
+                break
+            }
+        }
+        XCTAssertTrue(bounced, "Kulička čáru netrefila")
+        let v = state.ball.velocity
+        XCTAssertGreaterThan(v.y, 0, "Neodrazila se zpátky nahoru")
+        XCTAssertLessThan(abs(v.x) / v.length, 0.15, "Ze středu čáry neodletěla kolmo: \(v)")
+    }
+
     /// Céčko: hráč 2 (vpravo) kreslí v pravé půlce, hráči 1 a 3 v levé.
     func testCeeDrawZonesFaceAwayFromNeighbours() {
         let phone = PhoneCatalog.model(identifier: "iPhone16,1")!

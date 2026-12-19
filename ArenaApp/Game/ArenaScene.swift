@@ -1329,7 +1329,10 @@ public final class ArenaScene: SKScene {
             guard state.ink.indices.contains(owner),
                   let anchor = inkBarAnchors[owner] else { continue }
 
-            let fraction = state.ink[owner].fraction
+            // Linka u branky = jak dlouhou čáru smíš položit (roste s čekáním).
+            let fraction = StrokeRules.usesInk
+                ? state.ink[owner].fraction
+                : state.strokeLengthAllowance(owner) / StrokeRules.lengthMax
             if abs(fraction - (lastInkFraction[owner] ?? -1)) > 0.005 {
                 bar.path = inkBarPath(center: anchor.center, along: anchor.along,
                                       fraction: fraction)
@@ -1735,8 +1738,10 @@ public final class ArenaScene: SKScene {
             }
             draw.points.append(point)
 
-            // Náhled = výsledek: rovná čára od začátku k prstu (oblouky nejsou).
-            let shaped = StrokeRules.shape(draw.points)
+            // Náhled = výsledek: rovná čára od začátku k prstu (oblouky nejsou),
+            // zkrácená na délku, kterou si hráč vyčekal.
+            let shaped = StrokeRules.clamp(StrokeRules.shape(draw.points),
+                                           maxLength: state.strokeLengthAllowance(draw.owner))
             let path = CGMutablePath()
             path.move(to: viewport.point(shaped[0]))
             for point in shaped.dropFirst() {
@@ -1996,7 +2001,8 @@ public final class ArenaScene: SKScene {
     private func finishDrawing(for touch: UITouch) {
         guard let draw = activeDraws.removeValue(forKey: ObjectIdentifier(touch)) else { return }
 
-        let simplified = StrokeRules.shape(draw.points)
+        let simplified = StrokeRules.clamp(StrokeRules.shape(draw.points),
+                                           maxLength: state.strokeLengthAllowance(draw.owner))
         guard simplified.count >= 2 else { draw.node.removeFromParent(); return }
 
         let kind = StrokeRules.classify(points: simplified)
