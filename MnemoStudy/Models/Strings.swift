@@ -45,9 +45,9 @@ extension AppLanguage {
           "¿Eliminar este mazo? No se puede deshacer.")
     }
     var deleteFolderConfirm: String {
-        t("Delete this folder AND all decks inside it? This can't be undone.",
-          "Smazat tuto složku i se všemi knihovnami uvnitř? Tuto akci nelze vrátit.",
-          "¿Eliminar esta carpeta y todos sus mazos? No se puede deshacer.")
+        t("Delete this folder? You can keep its decks or delete them too.",
+          "Smazat tuto složku? Knihovny v ní můžete ponechat, nebo smazat s ní.",
+          "¿Eliminar esta carpeta? Puedes conservar sus mazos o eliminarlos también.")
     }
 
     // MARK: - Deck editor
@@ -118,6 +118,65 @@ extension AppLanguage {
     var studyWrong: String           { t("Wrong",            "Špatně",            "Incorrecto") }
     var studyCorrectAnswer: String   { t("Correct answer:",  "Správná odpověď:",  "Respuesta correcta:") }
     var studyYourAnswer: String      { t("Your answer:",     "Tvoje odpověď:",    "Tu respuesta:") }
+    var statsMemoryTitle: String     { t("Memory", "Paměť", "Memoria") }
+    func statsRetention(reviews: Int) -> String {
+        t("of \(reviews) due reviews recalled (30 days)", "z \(reviews) opakování v termínu si pamatuješ (30 dní)", "de \(reviews) repasos a tiempo recordados (30 días)")
+    }
+    var statsRetentionEmpty: String  {
+        t("Appears once SRS cards come due.", "Ukáže se, až SRS karty přijdou na řadu.", "Aparece cuando toquen repasos SRS.")
+    }
+    var statsByInterval: String      { t("By gap since last review", "Podle odstupu od minula", "Según el tiempo desde el último repaso") }
+    var statsDaysShort: String       { t("d", "d", "d") }
+    var statsTopMissed: String       { t("Most missed", "Nejčastější chyby", "Más fallados") }
+    func statsAnswersLogged(_ n: Int) -> String {
+        t("\(n) answers in history (this device)", "\(n) odpovědí v historii (toto zařízení)", "\(n) respuestas en el historial (este dispositivo)")
+    }
+    func reminderDue(_ n: Int) -> String {
+        let cs = n == 1 ? "1 kartička" : (n < 5 ? "\(n) kartičky" : "\(n) kartiček")
+        return t("\(n) card\(n == 1 ? "" : "s") waiting for review today 🧠",
+                 "Dnes na tebe čeká \(cs) k opakování 🧠",
+                 "Hoy te esperan \(n) tarjeta\(n == 1 ? "" : "s") para repasar 🧠")
+    }
+    var mistakesFolderName: String   { t("Mistakes", "Chybná slovíčka", "Errores") }
+    func mistakesDeckName(_ n: Int) -> String { t("Mistakes \(n)", "Chyby \(n)", "Errores \(n)") }
+    var studyTypo: String            { t("Almost!", "Skoro!", "¡Casi!") }
+    var studyTypoHint: String        {
+        t("One letter off — counts as a mistake. You typed:", "Jedno písmeno vedle — počítá se jako chyba. Napsal(a) jsi:", "Una letra de diferencia — cuenta como error. Escribiste:")
+    }
+    var studyAccentSlip: String      { t("Watch the accents", "Pozor na diakritiku", "Ojo con las tildes") }
+
+    // MARK: - SRS daily queue / answer checking settings
+    var srsTodayTitle: String        { t("Today (SRS)", "Dnes podle SRS", "Hoy (SRS)") }
+    func srsToday(due: Int, new: Int) -> String {
+        t("\(due) to review · \(new) new", "\(due) k opakování · \(new) nových", "\(due) para repasar · \(new) nuevas")
+    }
+    func srsNothingDue(inDays: Int?) -> String {
+        guard let d = inDays else {
+            return t("All done for today.", "Na dnes hotovo.", "Todo listo por hoy.")
+        }
+        let cs = d == 1 ? "zítra" : (d < 5 ? "za \(d) dny" : "za \(d) dní")
+        let en = d == 1 ? "tomorrow" : "in \(d) days"
+        let es = d == 1 ? "mañana" : "en \(d) días"
+        return t("All done for today. Next review \(en).", "Na dnes hotovo. Další opakování \(cs).", "Todo listo por hoy. Próximo repaso \(es).")
+    }
+    var srsPracticeAll: String       { t("Practise the whole deck", "Procvičit celý balíček", "Practicar todo el mazo") }
+    var srsPracticeAllHint: String   {
+        t("Cards that aren't due keep their schedule — unless you get them wrong.",
+          "Karty, které ještě nejsou na řadě, si plán ponechají — pokud je nezodpovíte špatně.",
+          "Las tarjetas que no tocan mantienen su plan, salvo que falles.")
+    }
+    var settingsNewPerDay: String    { t("New cards per day", "Nových karet denně", "Tarjetas nuevas al día") }
+    var settingsNewPerDayHint: String {
+        t("Per deck. Fewer new cards = fewer reviews piling up later.",
+          "Na balíček. Méně nových karet = méně opakování, která se později nahromadí.",
+          "Por mazo. Menos nuevas = menos repasos acumulados después.")
+    }
+    var settingsAccents: String      { t("Forgive missing accents", "Tolerovat diakritiku", "Perdonar tildes") }
+    var settingsAccentsDesc: String  {
+        t("“kvetinac” counts for “květináč”. You'll still see the correct spelling.",
+          "„kvetinac“ se uzná za „květináč“. Správný tvar se vždy ukáže.",
+          "“cafe” cuenta como “café”. Siempre verás la forma correcta.")
+    }
     var studyFinish: String          { t("Finish",           "Dokončit",          "Finalizar") }
     var studyReveal: String          { t("Reveal answer",    "Odkrýt odpověď",    "Revelar respuesta") }
 
@@ -160,9 +219,9 @@ extension AppLanguage {
     var settingsVersion: String      { t("Version",          "Verze",             "Versión") }
     var settingsFileFormats: String  { t("Supported file formats", "Podporované formáty souborů", "Formatos admitidos") }
     var settingsFileFormatsDesc: String {
-        t("Import .txt files with one pair per line:\nword - translation / alternative\n\nLines starting with # are ignored (comments).",
-          "Importujte .txt soubory s jedním párem na řádek:\nslovo - překlad / alternativa\n\nŘádky začínající # jsou ignorovány (komentáře).",
-          "Importa archivos .txt con un par por línea:\npalabra - traducción / alternativa\n\nLas líneas que empiezan por # se ignoran.")
+        t("Import .txt files with one pair per line:\nword - translation / alternative\n\nAlso works: CSV and tab-separated files (Excel, Numbers, Google Sheets), Quizlet export, and Anki: File → Export → “Notes in Plain Text”. The first two columns become the card.\n\nLines starting with # are ignored (comments).",
+          "Importujte .txt soubory s jedním párem na řádek:\nslovo - překlad / alternativa\n\nFunguje i: CSV a soubory s tabulátory (Excel, Numbers, Google Tabulky), export z Quizletu a Anki: Soubor → Exportovat → „Poznámky jako prostý text“. Karta vznikne z prvních dvou sloupců.\n\nŘádky začínající # jsou ignorovány (komentáře).",
+          "Importa archivos .txt con un par por línea:\npalabra - traducción / alternativa\n\nTambién: CSV y archivos con tabuladores (Excel, Numbers, Google Sheets), exportación de Quizlet y Anki: Archivo → Exportar → “Notas en texto plano”. Las dos primeras columnas forman la tarjeta.\n\nLas líneas que empiezan por # se ignoran.")
     }
 
     // MARK: - Paywall
@@ -181,6 +240,11 @@ extension AppLanguage {
     var paywallCancelAnytime: String { t("One-time purchase · yours forever", "Jednorázově · navždy vaše", "Pago único · tuyo para siempre") }
     var paywallFounder: String       { t("🚀 Launch price — going up soon", "🚀 Zaváděcí cena — brzy se zvýší", "🚀 Precio de lanzamiento — subirá pronto") }
     var paywallProActive: String     { t("Pro unlocked — thank you! 🎉", "Pro odemčeno — děkujeme! 🎉", "Pro desbloqueado — ¡gracias! 🎉") }
+    var paywallNothingToRestore: String {
+        t("No previous purchase found on this Apple ID.",
+          "K tomuto Apple ID nebyl nalezen žádný dřívější nákup.",
+          "No se encontró ninguna compra previa con este Apple ID.")
+    }
     var proRow: String               { t("Mnemo Study Pro", "Mnemo Study Pro", "Mnemo Study Pro") }
     var proTrialLeft: String         { t("sessions of full access left", "sezení s plným přístupem", "sesiones de acceso completo") }
     var gateDecksMsg: String         {
@@ -200,10 +264,148 @@ extension AppLanguage {
     var libraryMoveOut: String       { t("Remove from folder","Vyjmout ze složky", "Quitar de la carpeta") }
     var libraryMoveToFolderTitle: String { t("Move to folder", "Přesunout do složky", "Mover a carpeta") }
 
+    // MARK: - Library (build 47: folders, bulk actions)
+    var libraryStartTitle: String    { t("Start your first deck", "Založte první knihovnu", "Crea tu primer mazo") }
+    var libraryStartHint: String {
+        t("Write your own word pairs or import a .txt file. Folders keep larger collections tidy.",
+          "Napište vlastní dvojice slov nebo naimportujte .txt soubor. Složky udrží pořádek i ve větší sbírce.",
+          "Escribe tus propios pares de palabras o importa un archivo .txt. Las carpetas mantienen el orden.")
+    }
+    var libraryFolders: String       { t("Folders", "Složky", "Carpetas") }
+    var libraryDecksSection: String  { t("Decks", "Knihovny", "Mazos") }
+    var libraryUnfiled: String       { t("Not in a folder", "Mimo složky", "Sin carpeta") }
+    var libraryEdit: String          { t("Edit", "Upravit", "Editar") }
+    var libraryDone: String          { t("Done", "Hotovo", "Listo") }
+    var libraryEditText: String      { t("Edit as text", "Upravit jako text", "Editar como texto") }
+    var libraryMoveSelected: String  { t("Move", "Přesunout", "Mover") }
+    var librarySelectedCount: String { t("selected", "vybráno", "seleccionados") }
+    var bulkDeleteConfirm: String {
+        t("Delete the selected items? This can't be undone.",
+          "Smazat vybrané položky? Tuto akci nelze vrátit.",
+          "¿Eliminar los elementos seleccionados? No se puede deshacer.")
+    }
+    var folderOpen: String           { t("Open", "Otevřít", "Abrir") }
+    var folderAddDeck: String        { t("New deck here", "Nová knihovna sem", "Nuevo mazo aquí") }
+    var folderImportHere: String     { t("Import file here", "Importovat sem", "Importar aquí") }
+    var folderDelete: String         { t("Delete folder", "Smazat složku", "Eliminar carpeta") }
+    var folderDeleteKeep: String     { t("Delete folder, keep its decks", "Smazat složku, knihovny ponechat", "Eliminar carpeta, conservar mazos") }
+    var folderDeleteAll: String      { t("Delete folder and its decks", "Smazat složku i s knihovnami", "Eliminar carpeta y sus mazos") }
+    var folderDecksCount: String     { t("decks", "knihoven", "mazos") }
+    var folderColor: String          { t("Folder colour", "Barva složky", "Color de carpeta") }
+    var folderEmptyTitle: String     { t("This folder is empty", "Složka je prázdná", "Carpeta vacía") }
+    var folderEmptyHint: String {
+        t("Create a deck here, import a file, or move decks in from the library (swipe a deck → Move).",
+          "Vytvořte tu knihovnu, naimportujte soubor, nebo sem přesuňte knihovny (přejeďte po knihovně → Přesunout).",
+          "Crea un mazo aquí, importa un archivo o mueve mazos (desliza un mazo → Mover).")
+    }
+    var moveSheetTitle: String       { t("Move to…", "Přesunout do…", "Mover a…") }
+    var moveNoFolder: String         { t("No folder", "Bez složky", "Sin carpeta") }
+    var moveNewFolder: String        { t("New folder…", "Nová složka…", "Nueva carpeta…") }
+    var homeStreak: String           { t("day streak", "dní v řadě", "días seguidos") }
+    var homeTodayMinutes: String     { t("min today", "min dnes", "min hoy") }
+    var editorFolder: String         { t("Folder", "Složka", "Carpeta") }
+    var resultsCorrect: String       { t("Correct", "Správně", "Correctas") }
+
+    // MARK: - Study setup (build 48)
+    var studyHowTitle: String        { t("How you'll learn", "Jak se budete učit", "Cómo aprenderás") }
+    var studyBatchTitle: String      { t("Words at a time", "Slovíček naráz", "Palabras a la vez") }
+    var studyBatchHint: String {
+        t("They take turns. When one is learned, the next word from the deck joins in. Minimum 5.",
+          "Střídají se mezi sebou. Když se jedno naučíte, přidá se další z knihovny. Minimum je 5.",
+          "Se van turnando. Cuando aprendes una, entra la siguiente del mazo. Mínimo 5.")
+    }
+    func studyBatchSmallDeck(_ n: Int) -> String {
+        t("This deck has only \(n) cards, so all of them are in play.",
+          "Knihovna má jen \(n) kartiček, takže se procvičují všechny naráz.",
+          "Este mazo solo tiene \(n) tarjetas, así que todas entran a la vez.")
+    }
+    var studyRepeatTitle: String {
+        t("Correct answers before a word moves on",
+          "Kolikrát správně, než slovíčko odejde",
+          "Aciertos antes de que una palabra salga")
+    }
+    var studyRepeatHint: String {
+        t("A mistake starts that word's count again from zero.",
+          "Chyba vrací počítání toho slovíčka zpět na nulu.",
+          "Un error reinicia el contador de esa palabra.")
+    }
+    func studySummary(batch: Int, required: Int, total: Int) -> String {
+        let times: String
+        switch self {
+        case .cs: times = required == 1 ? "jednou" : "\(required)× za sebou"
+        case .es: times = required == 1 ? "una vez" : "\(required) veces seguidas"
+        case .en: times = required == 1 ? "once" : "\(required) times in a row"
+        }
+        let csWords: String = {
+            if batch == 1 { return "Ve hře je 1 slovíčko" }
+            if batch < 5 { return "Ve hře jsou vždy \(batch) slovíčka" }
+            return "Ve hře je vždy \(batch) slovíček"
+        }()
+        return t("\(batch) words are in play and take turns. A word leaves once you answer it \(times); the next one takes its place until you've been through all \(total).",
+                 "\(csWords) a střídají se. Slovíčko odejde, až ho zodpovíte správně \(times); jeho místo zaujme další, dokud neprojdete všech \(total).",
+                 "Hay \(batch) palabras en juego que se van turnando. Una palabra sale cuando la aciertas \(times); entra la siguiente hasta completar las \(total).")
+    }
+    var sampleFolderName: String     { t("Sample decks", "Ukázkové knihovny", "Mazos de ejemplo") }
+
+    // MARK: - Paywall states
+    var paywallLoading: String       { t("Loading price…", "Načítám cenu…", "Cargando precio…") }
+    var paywallUnavailable: String {
+        t("The App Store isn't responding. Check your connection and try again.",
+          "App Store neodpovídá. Zkontrolujte připojení a zkuste to znovu.",
+          "La App Store no responde. Revisa tu conexión e inténtalo de nuevo.")
+    }
+    var paywallRetry: String         { t("Try again", "Zkusit znovu", "Reintentar") }
+    var paywallPending: String {
+        t("Purchase is waiting for approval. Pro unlocks as soon as it's approved.",
+          "Nákup čeká na schválení. Pro se odemkne, jakmile bude schválen.",
+          "La compra está pendiente de aprobación. Pro se desbloqueará al aprobarse.")
+    }
+    var paywallRestoreFailed: String {
+        t("Couldn't reach the App Store to restore. Try again when you're online.",
+          "Nepodařilo se spojit s App Store. Zkuste obnovit znovu, až budete online.",
+          "No se pudo contactar con la App Store. Inténtalo de nuevo con conexión.")
+    }
+    var paywallTrialIntro: String {
+        t("Unlock everything, once and for good.",
+          "Odemkněte vše jednou provždy.",
+          "Desbloquéalo todo, de una vez.")
+    }
+
     // MARK: - Common
     var commonOK: String             { t("OK",    "OK",     "OK") }
     var commonAdd: String            { t("Add",   "Přidat", "Añadir") }
     var commonClose: String          { t("Close", "Zavřít", "Cerrar") }
+    var commonOptional: String       { t("optional", "nepovinné", "opcional") }
+
+    // MARK: - Library empty / search states
+    var libraryEmptyHint: String {
+        t("Tap + to add a deck or import a file",
+          "Klepnutím na + přidáte knihovnu nebo naimportujete soubor",
+          "Toca + para añadir un mazo o importar un archivo")
+    }
+    var librarySearchNoResults: String {
+        t("Nothing found", "Nic nenalezeno", "Sin resultados")
+    }
+    var librarySearchNoResultsHint: String {
+        t("No deck matches that name.",
+          "Žádná knihovna tomu názvu neodpovídá.",
+          "Ningún mazo coincide con ese nombre.")
+    }
+
+    // MARK: - Quick-start presets
+    var presetQuickStart: String { t("Quick start", "Rychlý start",  "Inicio rápido") }
+    var presetStudent: String    { t("Student",     "Student",       "Estudiante") }
+    var presetCasual: String     { t("Casual",      "Pohoda",        "Relajado") }
+    var presetTraveler: String   { t("Traveler",    "Cestovatel",    "Viajero") }
+    var presetIntensive: String  { t("Intensive",   "Intenzivní",    "Intensivo") }
+    var settingsQuizNeedsCards: String {
+        t("Quiz needs at least 4 cards",
+          "Kvíz potřebuje aspoň 4 kartičky",
+          "El cuestionario necesita al menos 4 tarjetas")
+    }
+
+    // MARK: - Statistics
+    var statsLast7Days: String { t("Last 7 days", "Posledních 7 dní", "Últimos 7 días") }
 
     // MARK: - Tabs (info + feedback)
     var tabInfo: String              { t("Info",     "Info",       "Info") }
@@ -381,9 +583,9 @@ extension AppLanguage {
 
     var infoAnswersTitle: String     { t("How answers are checked", "Jak se kontrolují odpovědi", "Cómo se revisan las respuestas") }
     var infoAnswersBody: String      {
-        t("Answers are case-insensitive: 'Hello', 'hello' and 'HELLO' all count.\n\nMultiple correct answers — separate them with a slash:\n  hello - ahoj / čau\nNow either 'ahoj' OR 'čau' is accepted.\n\nLeading/trailing spaces are ignored. You must type one full alternative exactly (no partial matches).",
-          "Na velikosti písmen nezáleží: „Ahoj“, „ahoj“ i „AHOJ“ se počítají.\n\nVíce správných odpovědí — oddělte je lomítkem:\n  hello - ahoj / čau\nUznají se „ahoj“ NEBO „čau“.\n\nMezery na začátku a konci se ignorují. Musíte napsat přesně jednu celou variantu (ne částečnou shodu).",
-          "No distingue mayúsculas: 'Hola', 'hola' y 'HOLA' valen.\n\nVarias respuestas correctas — sepáralas con una barra:\n  hello - hola / buenas\nSe acepta 'hola' O 'buenas'.\n\nLos espacios al inicio/final se ignoran. Debes escribir una alternativa completa exacta (sin coincidencias parciales).")
+        t("Answers are case-insensitive: 'Hello', 'hello' and 'HELLO' all count.\n\nMultiple correct answers — separate them with a slash:\n  hello - ahoj / čau\nNow either 'ahoj' OR 'čau' is accepted.\n\nLeading/trailing spaces are ignored. You must type one full alternative exactly (no partial matches). Missing accents are forgiven unless you turn that off in Settings — the correct spelling is always shown.",
+          "Na velikosti písmen nezáleží: „Ahoj“, „ahoj“ i „AHOJ“ se počítají.\n\nVíce správných odpovědí — oddělte je lomítkem:\n  hello - ahoj / čau\nUznají se „ahoj“ NEBO „čau“.\n\nMezery na začátku a konci se ignorují. Musíte napsat přesně jednu celou variantu (ne částečnou shodu). Chybějící diakritika se toleruje, pokud to nevypnete v Nastavení — správný tvar se vždy ukáže.",
+          "No distingue mayúsculas: 'Hola', 'hola' y 'HOLA' valen.\n\nVarias respuestas correctas — sepáralas con una barra:\n  hello - hola / buenas\nSe acepta 'hola' O 'buenas'.\n\nLos espacios al inicio/final se ignoran. Debes escribir una alternativa completa exacta (sin coincidencias parciales). Las tildes que faltan se perdonan salvo que lo desactives en Ajustes; siempre verás la forma correcta.")
     }
 
     // MARK: - Greeting helper

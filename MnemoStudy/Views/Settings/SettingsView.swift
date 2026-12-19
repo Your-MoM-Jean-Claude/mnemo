@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var settings: SettingsViewModel
+    @EnvironmentObject var library: LibraryViewModel
 
     @State private var showTimePicker  = false
     @State private var pickerHour      = 8
@@ -97,16 +98,16 @@ struct SettingsView: View {
 
                         // Pro status / upsell
                         Button {
-                            if !settings.isProUnlocked { showPaywall = true }
+                            if !settings.showsProActive { showPaywall = true }
                         } label: {
                             settingsCard {
                                 HStack(spacing: 12) {
-                                    Image(systemName: settings.isProUnlocked ? "checkmark.seal.fill" : "crown.fill")
+                                    Image(systemName: settings.showsProActive ? "checkmark.seal.fill" : "crown.fill")
                                         .foregroundStyle(Color.mnemoGold)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(lang.proRow)
                                             .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
-                                        if settings.isProUnlocked {
+                                        if settings.showsProActive {
                                             Text(lang.paywallProActive)
                                                 .font(.caption).foregroundStyle(Color.mnemoGreen)
                                         } else if settings.inTrial {
@@ -118,7 +119,7 @@ struct SettingsView: View {
                                         }
                                     }
                                     Spacer()
-                                    if !settings.isProUnlocked {
+                                    if !settings.showsProActive {
                                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
@@ -148,6 +149,38 @@ struct SettingsView: View {
                                 }
                                 Text(lang.settingsSRSDesc)
                                     .font(.caption).foregroundStyle(.secondary)
+
+                                if settings.settings.srsEnabled && settings.hasPro {
+                                    Divider().overlay(Color.white.opacity(0.08))
+                                    HStack {
+                                        Text(lang.settingsNewPerDay)
+                                            .font(.subheadline).foregroundStyle(.white)
+                                        Spacer()
+                                        NumberStepper(value: settings.settings.newCardsPerDay,
+                                                      range: AppSettings.newCardsRange,
+                                                      color: .mnemoGreenBright) {
+                                            settings.settings.newCardsPerDay = $0
+                                        }
+                                    }
+                                    Text(lang.settingsNewPerDayHint)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+
+                        settingsCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Label(lang.settingsAccents, systemImage: "character.cursor.ibeam")
+                                        .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
+                                    Spacer()
+                                    Toggle("", isOn: Binding(
+                                        get: { settings.settings.accentTolerant },
+                                        set: { settings.settings.accentTolerant = $0 }))
+                                        .tint(.mnemoGreen)
+                                }
+                                Text(lang.settingsAccentsDesc)
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
 
@@ -162,7 +195,7 @@ struct SettingsView: View {
                         }
 
                         // Version
-                        Text("Mnemo Study · \(lang.settingsVersion) 1.0")
+                        Text("Mnemo Study · \(lang.settingsVersion) \(AppInfo.versionString)")
                             .font(.caption).foregroundStyle(.secondary.opacity(0.5))
                             .padding(.bottom, 32)
                     }
