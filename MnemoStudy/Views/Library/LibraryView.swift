@@ -17,6 +17,7 @@ final class LibraryRouter: ObservableObject {
     @Published var deckToDelete: Deck?
     @Published var newDeckIn: FolderTarget?
     @Published var importIn: FolderTarget?
+    @Published var photoIn: FolderTarget?
     @Published var moving: MoveRequest?
     @Published var folderToRename: DeckFolder?
     @Published var folderToDelete: DeckFolder?
@@ -44,6 +45,7 @@ struct LibraryActions {
 
     func newDeck(in folderID: UUID?) { if mayAdd { router.newDeckIn = FolderTarget(folderID: folderID) } }
     func importFile(into folderID: UUID?) { if mayAdd { router.importIn = FolderTarget(folderID: folderID) } }
+    func fromPhoto(into folderID: UUID?) { if mayAdd { router.photoIn = FolderTarget(folderID: folderID) } }
     func move(_ ids: Set<UUID>) { if !ids.isEmpty { router.moving = MoveRequest(deckIDs: ids) } }
 }
 
@@ -302,6 +304,7 @@ struct LibraryView: View {
                 Button { actions.newDeck(in: nil) } label: { Label(lang.libraryAdd, systemImage: "rectangle.stack.badge.plus") }
                 Button { router.showNewFolder = true } label: { Label(lang.libraryNewFolder, systemImage: "folder.badge.plus") }
                 Button { actions.importFile(into: nil) } label: { Label(lang.libraryImport, systemImage: "square.and.arrow.down") }
+                Button { actions.fromPhoto(into: nil) } label: { Label(lang.photoMenu, systemImage: "camera.viewfinder") }
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 22))
@@ -443,6 +446,7 @@ struct FolderDetailView: View {
                         Menu {
                             Button { actions.newDeck(in: folderID) } label: { Label(lang.folderAddDeck, systemImage: "plus") }
                             Button { actions.importFile(into: folderID) } label: { Label(lang.folderImportHere, systemImage: "square.and.arrow.down") }
+                            Button { actions.fromPhoto(into: folderID) } label: { Label(lang.photoMenu, systemImage: "camera.viewfinder") }
                             Divider()
                             Button { router.folderToRename = folder } label: { Label(lang.libraryRename, systemImage: "pencil") }
                             Button(role: .destructive) { router.folderToDelete = folder } label: {
@@ -822,6 +826,9 @@ struct LibrarySheets: ViewModifier {
             }
             .sheet(item: $router.importIn) { target in
                 ImportView(folderID: target.folderID).environmentObject(library).environmentObject(settings)
+            }
+            .sheet(item: $router.photoIn) { target in
+                PhotoCardsView(folderID: target.folderID).environmentObject(library).environmentObject(settings)
             }
             .sheet(item: $router.moving) { req in
                 MoveToFolderSheet(deckIDs: req.deckIDs).environmentObject(library).environmentObject(settings)

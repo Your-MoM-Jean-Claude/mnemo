@@ -697,7 +697,7 @@ class LibraryViewModel: ObservableObject {
                                       sortOrder: folders.count, colorIndex: MistakeBox.colorIndex))
         }
         for card in fresh {
-            let copy = Card(front: card.front, back: card.back)
+            let copy = Card(front: card.front, back: card.back, note: card.note)
             if let last = mistakeDecks.last,
                last.cards.count < MistakeBox.deckCapacity,
                let i = decks.firstIndex(where: { $0.id == last.id }) {

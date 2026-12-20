@@ -370,6 +370,24 @@ enum MnemoAppearance {
 
 // MARK: - Correct / wrong flash overlay
 
+/// The card's example sentence, shown under the answer once it is revealed.
+struct NoteText: View {
+    var note: String
+    var color: Color = Color.mnemoTextDim
+
+    var body: some View {
+        Label {
+            Text(note).italic()
+        } icon: {
+            Image(systemName: "text.quote")
+        }
+        .font(.system(size: 15, design: .rounded))
+        .foregroundStyle(color)
+        .multilineTextAlignment(.center)
+        .padding(.top, 4)
+    }
+}
+
 struct AnswerFeedbackOverlay: View {
     var isCorrect: Bool
     var questionText: String
@@ -378,6 +396,7 @@ struct AnswerFeedbackOverlay: View {
     var lang: AppLanguage
     var accentSlip: Bool = false
     var typo: Bool = false
+    var note: String = ""
 
     private var feedbackColor: Color {
         typo ? Color(red: 0.62, green: 0.42, blue: 0.12) :
@@ -425,6 +444,10 @@ struct AnswerFeedbackOverlay: View {
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
+
+                    if !note.isEmpty {
+                        NoteText(note: note, color: .white.opacity(0.8))
+                    }
 
                     if typo {
                         VStack(spacing: 2) {

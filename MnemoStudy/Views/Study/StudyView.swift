@@ -111,7 +111,8 @@ struct StudyView: View {
                                 userAnswer: lastUserAnswer,
                                 lang: lang,
                                 accentSlip: vm.lastAnswerAccentSlip,
-                                typo: vm.lastAnswerTypo)
+                                typo: vm.lastAnswerTypo,
+                                note: vm.currentNote)
                             .allowsHitTesting(false)
                         }
                     }
@@ -267,6 +268,12 @@ struct StudyView: View {
                 }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
 
+                if !vm.currentNote.isEmpty {
+                    NoteText(note: vm.currentNote)
+                        .padding(.horizontal, 32)
+                        .transition(.opacity)
+                }
+
                 HStack(spacing: 16) {
                     Button {
                         vm.submitShow(knows: false)
@@ -340,6 +347,12 @@ struct StudyView: View {
                 }
             }
             .padding(.horizontal, 32)
+
+            if vm.showResult && !vm.currentNote.isEmpty {
+                NoteText(note: vm.currentNote)
+                    .padding(.horizontal, 32)
+                    .transition(.opacity)
+            }
         }
     }
 

@@ -5,12 +5,16 @@ struct Card: Identifiable, Codable, Equatable, Sendable {
     var front: String
     var back: String          // raw: "hrnec / kvetinac"
     var createdAt: Date = Date()
+    /// Optional example sentence or note, shown after the answer. Never
+    /// checked. Third column of an import ("house - dům - The house is big").
+    var note: String = ""
 
-    init(id: UUID = UUID(), front: String, back: String, createdAt: Date = Date()) {
+    init(id: UUID = UUID(), front: String, back: String, createdAt: Date = Date(), note: String = "") {
         self.id = id
         self.front = front
         self.back = back
         self.createdAt = createdAt
+        self.note = note
     }
 
     // Tolerant decoding — see Persistence.swift. front/back are the only fields
@@ -21,6 +25,7 @@ struct Card: Identifiable, Codable, Equatable, Sendable {
         back      = try c.decode(String.self, forKey: .back)
         id        = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        note      = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
     }
 
     var backAlternatives: [String] { Card.alternatives(of: back) }

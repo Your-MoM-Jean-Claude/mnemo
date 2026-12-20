@@ -326,6 +326,9 @@ class StudyViewModel: ObservableObject {
         return reversed(item) ? item.card.back : item.card.front
     }
 
+    /// Example sentence / note of the current card ("" when none).
+    var currentNote: String { currentItem?.card.note ?? "" }
+
     var currentBack: String {
         guard let item = currentItem else { return "" }
         return reversed(item) ? item.card.front : item.card.back

@@ -77,9 +77,15 @@ struct FileParser {
             if line.isEmpty { continue }
             guard let range = firstSeparator(in: line) else { continue }
             let front = String(line[line.startIndex..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
-            let back  = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            var back  = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            // A second separator starts the optional example sentence.
+            var note = ""
+            if let r2 = firstSeparator(in: back) {
+                note = String(back[r2.upperBound...]).trimmingCharacters(in: .whitespaces)
+                back = String(back[back.startIndex..<r2.lowerBound]).trimmingCharacters(in: .whitespaces)
+            }
             guard !front.isEmpty, !back.isEmpty else { continue }
-            cards.append(Card(front: front, back: back))
+            cards.append(Card(front: front, back: back, note: note))
         }
         return cards
     }
@@ -97,7 +103,8 @@ struct FileParser {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
             guard fields.count >= 2 else { continue }
-            cards.append(Card(front: oneLine(fields[0]), back: oneLine(fields[1])))
+            cards.append(Card(front: oneLine(fields[0]), back: oneLine(fields[1]),
+                              note: fields.count > 2 ? oneLine(fields[2]) : ""))
         }
         return cards
     }
@@ -233,6 +240,74 @@ struct FileParser {
     }
 
     static func export(deck: Deck) -> String {
-        "# \(deck.name)\n" + deck.cards.map { "\($0.front) - \($0.back)" }.joined(separator: "\n")
+        "# \(deck.name)\n" + deck.cards.map { c in
+            c.note.isEmpty ? "\(c.front) - \(c.back)" : "\(c.front) - \(c.back) - \(c.note)"
+        }.joined(separator: "\n")
+    }
+}
+
+// MARK: - Cards from a photo (text recognition → word pairs)
+
+/// One line of text found in a photo. Coordinates are 0…1 with the origin at
+/// the top left, so a larger `midY` is further down the page.
+struct OCRLine: Equatable {
+    var text: String
+    var minX: Double
+    var midY: Double
+    var height: Double
+}
+
+enum PhotoCards {
+    /// Separators that turn one recognised line into a pair. " = " shows up in
+    /// textbooks; the rest are the ones the file import already understands.
+    static let separators = FileParser.separators + [" = ", " -- "]
+
+    /// Rebuilds the rows of a vocabulary list: pieces of text at the same
+    /// height are one row, read left to right. A row with two or more pieces
+    /// (two columns) or one piece with a separator becomes a card; anything
+    /// else (headings, page numbers) comes back as `unpaired` for the user.
+    static func pairs(from lines: [OCRLine]) -> (cards: [Card], unpaired: [String]) {
+        let clean = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+            .sorted { $0.midY < $1.midY }
+        var rows: [[OCRLine]] = []
+        for l in clean {
+            if var last = rows.last, let ref = last.first {
+                let tolerance = max(ref.height, l.height) * 0.6
+                if abs(l.midY - last.map { $0.midY }.reduce(0, +) / Double(last.count)) <= tolerance {
+                    last.append(l); rows[rows.count - 1] = last; continue
+                }
+            }
+            rows.append([l])
+        }
+        var cards: [Card] = []
+        var unpaired: [String] = []
+        for row in rows {
+            let parts = row.sorted { $0.minX < $1.minX }.map { $0.text.trimmingCharacters(in: .whitespaces) }
+            let joined = parts.joined(separator: " ")
+            if let card = split(joined) {
+                cards.append(card)
+            } else if parts.count >= 2 {
+                let front = stripNumbering(parts[0])
+                let back = parts.dropFirst().joined(separator: " ")
+                if !front.isEmpty && !back.isEmpty { cards.append(Card(front: front, back: back)) }
+                else { unpaired.append(joined) }
+            } else {
+                unpaired.append(joined)
+            }
+        }
+        return (cards, unpaired)
+    }
+
+    private static func split(_ line: String) -> Card? {
+        guard let r = separators.compactMap({ line.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { return nil }
+        let front = stripNumbering(String(line[..<r.lowerBound]).trimmingCharacters(in: .whitespaces))
+        let back = String(line[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+        guard !front.isEmpty, !back.isEmpty else { return nil }
+        return Card(front: front, back: back)
+    }
+
+    /// "1. house", "12) cat", "• dog" → the word alone.
+    static func stripNumbering(_ s: String) -> String {
+        s.replacingOccurrences(of: #"^\s*(\d{1,3}[.)]|[•·\-*])\s*"#, with: "", options: .regularExpression)
     }
 }

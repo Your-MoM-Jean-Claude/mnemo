@@ -80,10 +80,10 @@ test("parser: basic pairs, comments, blanks") {
     check(c[1].backAlternatives == ["kočka", "kocour"], "alternatives split")
 }
 
-test("parser: separator inside the answer is kept") {
+test("parser: hyphen inside a word is not a separator; a second ' - ' starts the note") {
     let c = try FileParser.parse(text: "e-mail - e-mail - mail")
     check(c.first?.front == "e-mail", "front keeps its hyphen")
-    check(c.first?.back == "e-mail - mail", "back keeps the rest")
+    check(c.first?.back == "e-mail" && c.first?.note == "mail", "back + note")
 }
 
 test("parser: Windows line endings") {
@@ -1031,7 +1031,7 @@ test("batch import: into an existing folder, respecting the free-tier slots") {
 test("languages: five languages, help complete in each") {
     check(AppLanguage.allCases.count == 5, "cs en de es pl")
     for l in AppLanguage.allCases {
-        check(l.infoGuides.count == 5 && l.infoTricks.count == 6, "\(l): topic counts")
+        check(l.infoGuides.count == 6 && l.infoTricks.count == 6, "\(l): topic counts")
         check((l.infoGuides + l.infoTricks).allSatisfy { !$0.title.isEmpty && $0.body.count > 80 }, "\(l): bodies filled")
         check(l.notificationMessages.count == 20, "\(l): 20 reminder messages")
     }
@@ -1040,6 +1040,49 @@ test("languages: five languages, help complete in each") {
     }
     check(AppLanguage.pl.reminderDue(3).contains("3 karty") && AppLanguage.pl.reminderDue(5).contains("5 kart"), "Polish plural")
     check(AppLanguage.cs.reminderDue(2).contains("2 kartičky"), "Czech plural")
+}
+
+// MARK: - Example sentences and cards from photos (build 52)
+
+test("note: third part is the example sentence, in every format, and survives export") {
+    let d = try FileParser.parse(text: "house - dům - The house is big.\ncat - kočka")
+    check(d[0].back == "dům" && d[0].note == "The house is big.", "dash: \(d[0].back) | \(d[0].note)")
+    check(d[1].note.isEmpty, "no note")
+    let t = try FileParser.parse(text: "dog\tpes\tThe dog barks.")
+    check(t[0].note == "The dog barks.", "tab third column")
+    let deck = Deck(name: "N", cards: d)
+    let again = try FileParser.parse(text: FileParser.export(deck: deck))
+    check(again.map { $0.note } == d.map { $0.note } && again.map { $0.back } == d.map { $0.back }, "export round-trip")
+    check(Card(front: "house", back: "dům", note: "x").isCorrect("dům"), "note never checked")
+}
+
+test("note: kept when a card lands in the mistakes folder; old cards decode without it") {
+    let lib = LibraryViewModel(); let s = SettingsViewModel()
+    let d = Deck(name: "P", cards: [Card(front: "a", back: "b", note: "ex")] + cards(2)); lib.decks = [d]
+    lib.recordSession(result: result(deck: d, wrong: [d.cards[0].id]), settings: s)
+    check(lib.mistakeDecks[0].cards[0].note == "ex", "note copied")
+    let old = try JSONDecoder().decode(Card.self, from: Data(#"{"front":"a","back":"b"}"#.utf8))
+    check(old.note.isEmpty, "missing note decodes to empty")
+}
+
+func ocr(_ t: String, x: Double, y: Double, h: Double = 0.02) -> OCRLine { OCRLine(text: t, minX: x, midY: y, height: h) }
+
+test("photo: two columns become pairs, headings stay unpaired") {
+    let lines = [ocr("Lesson 3: Animals", x: 0.1, y: 0.05),
+                 ocr("pes", x: 0.55, y: 0.201), ocr("dog", x: 0.1, y: 0.2),
+                 ocr("1. cat", x: 0.1, y: 0.25), ocr("kočka", x: 0.56, y: 0.252),
+                 ocr("horse", x: 0.1, y: 0.30), ocr("kůň", x: 0.55, y: 0.305),
+                 ocr("42", x: 0.5, y: 0.95)]
+    let r = PhotoCards.pairs(from: lines)
+    check(r.cards.map { "\($0.front)=\($0.back)" } == ["dog=pes", "cat=kočka", "horse=kůň"], "pairs: \(r.cards.map { "\($0.front)=\($0.back)" })")
+    check(r.unpaired == ["Lesson 3: Animals", "42"], "unpaired: \(r.unpaired)")
+}
+
+test("photo: one-line pairs with separators") {
+    let r = PhotoCards.pairs(from: [ocr("house - dům", x: 0.1, y: 0.1), ocr("tree = strom", x: 0.1, y: 0.2),
+                                    ocr("• car – auto", x: 0.1, y: 0.3)])
+    check(r.cards.map { "\($0.front)=\($0.back)" } == ["house=dům", "tree=strom", "car=auto"], "\(r.cards.map { "\($0.front)=\($0.back)" })")
+    check(r.unpaired.isEmpty, "nothing left over")
 }
 
 // MARK: - Report
