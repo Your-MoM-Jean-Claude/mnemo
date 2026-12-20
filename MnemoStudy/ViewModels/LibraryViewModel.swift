@@ -379,6 +379,98 @@ class LibraryViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Batch import (several files, whole folders)
+
+    struct ImportReport: Equatable {
+        var decks = 0
+        var cards = 0
+        var folders = 0
+        var failed: [String] = []
+        /// Files left out because the free tier has no deck slots left.
+        var skippedForLimit = 0
+    }
+
+    static let importableExtensions: Set<String> = ["txt", "text", "csv", "tsv", "tab"]
+
+    /// Imports any mix of files and folders in one go. A picked folder becomes
+    /// a library folder of the same name (each sub-folder its own folder, since
+    /// folders are one level deep); inside an existing folder everything goes
+    /// into that folder. `singleName` names the deck when exactly one file is
+    /// picked.
+    func importBatch(_ urls: [URL], folderID: UUID? = nil, singleName: String? = nil,
+                     maxNewDecks: Int = .max) -> ImportReport {
+        clearError()
+        var report = ImportReport()
+        isBatching = true
+        let lone = urls.count == 1 && !isDirectory(urls[0])
+        for url in urls {
+            withAccess(url) {
+                if isDirectory(url) {
+                    importDirectory(url, into: folderID, report: &report, maxNewDecks: maxNewDecks)
+                } else {
+                    importFile(url, folderID: folderID, name: lone ? singleName : nil,
+                               report: &report, maxNewDecks: maxNewDecks)
+                }
+            }
+        }
+        isBatching = false
+        if report.decks > 0 || report.folders > 0 { save() }
+        return report
+    }
+
+    private func importDirectory(_ dir: URL, into target: UUID?, report: inout ImportReport, maxNewDecks: Int) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey],
+                                                      options: [.skipsHiddenFiles]) else {
+            report.failed.append(dir.lastPathComponent); return
+        }
+        let sorted = items.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let files = sorted.filter { !isDirectory($0) && Self.importableExtensions.contains($0.pathExtension.lowercased()) }
+        var folder = target
+        if folder == nil && !files.isEmpty {
+            let name = clamped(dir.lastPathComponent)
+            let f = DeckFolder(name: name.isEmpty ? "Import" : name, sortOrder: folders.count,
+                               colorIndex: folders.count % LibraryViewModel.folderColorCount)
+            folders.append(f)
+            folder = f.id
+            report.folders += 1
+        }
+        for file in files {
+            importFile(file, folderID: folder, name: nil, report: &report, maxNewDecks: maxNewDecks)
+        }
+        for sub in sorted where isDirectory(sub) {
+            importDirectory(sub, into: target, report: &report, maxNewDecks: maxNewDecks)
+        }
+    }
+
+    private func importFile(_ url: URL, folderID: UUID?, name: String?, report: inout ImportReport, maxNewDecks: Int) {
+        guard report.decks < maxNewDecks else { report.skippedForLimit += 1; return }
+        do {
+            let cards = try FileParser.parse(url: url)
+            let n = clamped(name ?? url.deletingPathExtension().lastPathComponent)
+            var deck = Deck(name: n.isEmpty ? "Import" : n, cards: cards)
+            deck.folderID = folderID
+            deck.sortOrder = decks.count
+            decks.append(deck)
+            report.decks += 1
+            report.cards += cards.count
+        } catch {
+            report.failed.append(url.lastPathComponent)
+        }
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+    }
+
+    private func withAccess(_ url: URL, _ body: () -> Void) {
+        #if canImport(Darwin)
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        #endif
+        body()
+    }
+
     @discardableResult
     func importFromText(_ text: String, name: String, folderID: UUID? = nil) -> Bool {
         clearError()

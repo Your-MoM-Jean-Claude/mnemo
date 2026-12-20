@@ -12,6 +12,7 @@ struct ImportView: View {
     @State private var showFilePicker = false
     @State private var deckName       = ""
     @State private var errorText: String?
+    @State private var reportText: String?
 
     var lang: AppLanguage { settings.language }
 
@@ -55,6 +56,18 @@ struct ImportView: View {
                     }
                     .padding(.horizontal)
 
+                    Text(lang.importMultiHint)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+
+                    if let reportText {
+                        Text(reportText)
+                            .font(.subheadline).foregroundStyle(Color.mnemoGreenBright)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+
                     // Shown here, inside the sheet: the library's own alert sits
                     // under this sheet and could never appear while it was open.
                     if let errorText {
@@ -77,21 +90,28 @@ struct ImportView: View {
                 }
             }
             .fileImporter(isPresented: $showFilePicker,
-                          allowedContentTypes: [UTType.plainText, UTType.text, UTType.utf8PlainText, UTType.data],
-                          allowsMultipleSelection: false) { result in
+                          allowedContentTypes: [UTType.folder, UTType.plainText, UTType.text, UTType.utf8PlainText,
+                                                UTType.commaSeparatedText, UTType.tabSeparatedText, UTType.data],
+                          allowsMultipleSelection: true) { result in
                 switch result {
                 case .success(let urls):
-                    guard let url = urls.first else { return }
+                    guard !urls.isEmpty else { return }
                     let n = deckName.trimmingCharacters(in: .whitespaces)
-                    // Dismiss on the actual outcome. The old check read a stale
-                    // `errorMessage` that was never cleared, so after one failed
-                    // import the sheet stopped closing on success.
-                    if library.importFromURL(url, folderID: folderID, name: n.isEmpty ? nil : n) {
+                    let slots = settings.hasPro ? Int.max
+                        : max(0, AccessPolicy.freeCustomDecks - library.customDeckCount)
+                    let r = library.importBatch(urls, folderID: folderID,
+                                                singleName: n.isEmpty ? nil : n, maxNewDecks: slots)
+                    errorText = nil; reportText = nil
+                    if r.decks > 0 && r.failed.isEmpty && r.skippedForLimit == 0 {
                         dismiss()
-                    } else {
-                        errorText = library.errorMessage
-                        library.clearError()
+                        return
                     }
+                    if r.decks > 0 { reportText = lang.importReport(decks: r.decks, cards: r.cards) }
+                    var problems: [String] = []
+                    if !r.failed.isEmpty { problems.append(lang.importFailed(r.failed)) }
+                    if r.skippedForLimit > 0 { problems.append(lang.importLimit(r.skippedForLimit)) }
+                    if r.decks == 0 && problems.isEmpty { problems.append(lang.importNothing) }
+                    errorText = problems.isEmpty ? nil : problems.joined(separator: "\n")
                 case .failure(let err):
                     errorText = err.localizedDescription
                 }

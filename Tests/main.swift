@@ -979,6 +979,69 @@ test("import: the classic ' - ' format still wins when most lines use it") {
     check(c.count == 2 && c[0].front == "hello, hi", "comma inside a dash line is not CSV")
 }
 
+// MARK: - Batch import (build 51)
+
+func tempDir(_ name: String) -> URL {
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("mnemo-import-\(name)-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}
+
+test("batch import: several files at once") {
+    let lib = LibraryViewModel()
+    let dir = tempDir("files")
+    let a = dir.appendingPathComponent("Animals.txt"), b = dir.appendingPathComponent("Food.csv")
+    try "dog - pes\ncat - kočka".write(to: a, atomically: true, encoding: .utf8)
+    try "apple,jablko\npear,hruška\nplum,švestka".write(to: b, atomically: true, encoding: .utf8)
+    let r = lib.importBatch([a, b], singleName: "ignored for many")
+    check(r.decks == 2 && r.cards == 5 && r.failed.isEmpty, "2 decks, 5 cards: \(r)")
+    check(Set(lib.decks.map { $0.name }) == ["Animals", "Food"], "named after files")
+}
+
+test("batch import: a folder becomes a folder, sub-folders their own, junk reported") {
+    let lib = LibraryViewModel()
+    let root = tempDir("Spanish")
+    let sub = root.appendingPathComponent("Verbs"); try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+    try "hola - ahoj".write(to: root.appendingPathComponent("01 Basics.txt"), atomically: true, encoding: .utf8)
+    try "no pairs here".write(to: root.appendingPathComponent("02 Broken.txt"), atomically: true, encoding: .utf8)
+    try "x".write(to: root.appendingPathComponent("photo.jpg"), atomically: true, encoding: .utf8)
+    try "ser - být\ntener - mít".write(to: sub.appendingPathComponent("Irregular.txt"), atomically: true, encoding: .utf8)
+    let r = lib.importBatch([root])
+    check(r.decks == 2 && r.folders == 2, "2 decks in 2 folders: \(r)")
+    check(r.failed == ["02 Broken.txt"], "broken file reported, jpg ignored: \(r.failed)")
+    let verbs = lib.folders.first { $0.name == "Verbs" }
+    check(verbs != nil && lib.decks(inFolder: verbs!.id).map { $0.name } == ["Irregular"], "sub-folder kept")
+}
+
+test("batch import: into an existing folder, respecting the free-tier slots") {
+    let lib = LibraryViewModel()
+    let f = lib.addFolder(name: "Mine")!
+    let dir = tempDir("limit")
+    var urls: [URL] = []
+    for i in 1...3 {
+        let u = dir.appendingPathComponent("d\(i).txt"); try "a\(i) - b\(i)".write(to: u, atomically: true, encoding: .utf8); urls.append(u)
+    }
+    let r = lib.importBatch([dir], folderID: f, maxNewDecks: 1)
+    check(r.decks == 1 && r.skippedForLimit == 2 && r.folders == 0, "1 imported, 2 skipped: \(r)")
+    check(lib.decks.allSatisfy { $0.folderID == f }, "into the chosen folder")
+}
+
+// MARK: - Languages and help (build 51)
+
+test("languages: five languages, help complete in each") {
+    check(AppLanguage.allCases.count == 5, "cs en de es pl")
+    for l in AppLanguage.allCases {
+        check(l.infoGuides.count == 5 && l.infoTricks.count == 6, "\(l): topic counts")
+        check((l.infoGuides + l.infoTricks).allSatisfy { !$0.title.isEmpty && $0.body.count > 80 }, "\(l): bodies filled")
+        check(l.notificationMessages.count == 20, "\(l): 20 reminder messages")
+    }
+    for l in [AppLanguage.de, .pl] {
+        check(l.infoTitle != AppLanguage.en.infoTitle && l.libraryAdd != AppLanguage.en.libraryAdd, "\(l) is translated")
+    }
+    check(AppLanguage.pl.reminderDue(3).contains("3 karty") && AppLanguage.pl.reminderDue(5).contains("5 kart"), "Polish plural")
+    check(AppLanguage.cs.reminderDue(2).contains("2 kartičky"), "Czech plural")
+}
+
 // MARK: - Report
 
 print("")

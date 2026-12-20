@@ -143,7 +143,7 @@ class SettingsViewModel: ObservableObject {
     /// Free for everyone while the owner studies on TestFlight. MUST be false
     /// in an App Store build — while it is true the paywall can never appear
     /// and the purchase flow is untestable.
-    static let allAccess = false
+    static let allAccess = true   // TestFlight: full access for testing. MUST be false before App Store release.
 
     var access: AccessPolicy {
         AccessPolicy(allAccess: Self.allAccess, isProUnlocked: isProUnlocked,

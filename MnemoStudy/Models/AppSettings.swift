@@ -1,7 +1,7 @@
 import Foundation
 
 enum AppLanguage: String, CaseIterable, Codable, Identifiable {
-    case en, cs, es
+    case cs, en, de, es, pl
     var id: String { rawValue }
 
     var displayName: String {
@@ -9,7 +9,17 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable {
         case .en: "English"
         case .cs: "Čeština"
         case .es: "Español"
+        case .de: "Deutsch"
+        case .pl: "Polski"
         }
+    }
+
+    /// The phone's language if the app speaks it, otherwise English.
+    static var systemDefault: AppLanguage {
+        for id in Locale.preferredLanguages {
+            if let l = AppLanguage(rawValue: String(id.prefix(2))) { return l }
+        }
+        return .en
     }
 }
 
@@ -66,7 +76,7 @@ struct AccessPolicy: Equatable {
 }
 
 struct AppSettings: Codable {
-    var language: AppLanguage = .en
+    var language: AppLanguage = AppLanguage.systemDefault
     var dailyGoalMinutes: Int = 15
     var notifications: [NotificationTime] = []
     var srsEnabled: Bool = false

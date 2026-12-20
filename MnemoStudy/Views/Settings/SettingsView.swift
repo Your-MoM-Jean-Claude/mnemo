@@ -92,7 +92,8 @@ struct SettingsView: View {
                                         Text(l.displayName).tag(l)
                                     }
                                 }
-                                .pickerStyle(.segmented)
+                                .pickerStyle(.menu)
+                                .tint(Color.mnemoGold)
                             }
                         }
 
