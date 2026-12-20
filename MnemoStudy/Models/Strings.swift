@@ -364,6 +364,9 @@ extension AppLanguage {
     var libraryDecksSection: String  { t("Decks", "Knihovny", "Mazos", "Stapel", "Zestawy") }
     var libraryUnfiled: String       { t("Not in a folder", "Mimo složky", "Sin carpeta", "Ohne Ordner", "Poza folderem") }
     var libraryEdit: String          { t("Edit", "Upravit", "Editar", "Bearbeiten", "Edytuj") }
+    var librarySelect: String        { t("Select", "Vybrat", "Seleccionar", "Auswählen", "Zaznacz") }
+    var librarySelectAll: String     { t("Select all", "Vybrat vše", "Todo", "Alle", "Wszystkie") }
+    var libraryDeselectAll: String   { t("Deselect", "Zrušit výběr", "Ninguno", "Keine", "Odznacz") }
     var libraryDone: String          { t("Done", "Hotovo", "Listo", "Fertig", "Gotowe") }
     var libraryEditText: String      { t("Edit as text", "Upravit jako text", "Editar como texto", "Als Text bearbeiten", "Edytuj jako tekst") }
     var libraryMoveSelected: String  { t("Move", "Přesunout", "Mover", "Verschieben", "Przenieś") }
@@ -845,11 +848,11 @@ extension AppLanguage {
                         "Carpetas, búsqueda y edición múltiple",
                         "Ordner, Suche & Mehrfachauswahl",
                         "Foldery, wyszukiwanie i edycja zbiorcza"),
-                      body: t("Folders keep collections tidy and have their own colours. Tap Edit in the library to select several decks or folders and move or delete them at once. Search finds decks by name. Long-press a deck for all its options.",
-                        "Složky drží sbírky v pořádku a mají vlastní barvy. V knihovně klepněte na Upravit, vyberte víc knihoven nebo složek a přesuňte či smažte je najednou. Hledání najde knihovnu podle názvu. Podržením knihovny se zobrazí všechny možnosti.",
-                        "Las carpetas ordenan tus colecciones y tienen su propio color. Toca Editar en la biblioteca para seleccionar varios mazos o carpetas y moverlos o borrarlos a la vez. La búsqueda encuentra mazos por nombre. Mantén pulsado un mazo para ver todas sus opciones.",
-                        "Ordner halten Sammlungen übersichtlich und haben eigene Farben. Tippe in der Bibliothek auf Bearbeiten, um mehrere Stapel oder Ordner auszuwählen und gemeinsam zu verschieben oder zu löschen. Die Suche findet Stapel nach Namen. Langer Druck auf einen Stapel zeigt alle Optionen.",
-                        "Foldery porządkują kolekcje i mają własne kolory. Dotknij Edytuj w bibliotece, aby zaznaczyć kilka zestawów lub folderów i przenieść albo usunąć je naraz. Wyszukiwanie znajduje zestawy po nazwie. Przytrzymaj zestaw, aby zobaczyć wszystkie opcje.")),
+                      body: t("Folders keep collections tidy and have their own colours. Tap Select (or long-press a deck → Select), tick decks or folders, or use Select all, then Move or Delete them at once. Moving selected folders moves all their decks, which merges folders. Search finds decks by name. Long-press a deck for all its options.",
+                        "Složky drží sbírky v pořádku a mají vlastní barvy. Klepněte na Vybrat (nebo podržte knihovnu → Vybrat), zaškrtněte knihovny či složky, případně Vybrat vše, a pak je najednou Přesuňte nebo Smažte. Přesunutím vybraných složek se přesunou všechny jejich knihovny, takže tak složky sloučíte. Hledání najde knihovnu podle názvu. Podržením knihovny se zobrazí všechny možnosti.",
+                        "Las carpetas ordenan tus colecciones y tienen su propio color. Toca Seleccionar (o mantén pulsado un mazo → Seleccionar), marca mazos o carpetas, o usa Todo, y muévelos o bórralos a la vez. Mover carpetas seleccionadas mueve todos sus mazos, así puedes fusionar carpetas. La búsqueda encuentra mazos por nombre. Mantén pulsado un mazo para ver todas sus opciones.",
+                        "Ordner halten Sammlungen übersichtlich und haben eigene Farben. Tippe auf Auswählen (oder lange auf einen Stapel → Auswählen), markiere Stapel oder Ordner oder nimm Alle, und verschiebe oder lösche sie gemeinsam. Verschiebst du ausgewählte Ordner, wandern alle ihre Stapel mit – so führst du Ordner zusammen. Die Suche findet Stapel nach Namen. Langer Druck auf einen Stapel zeigt alle Optionen.",
+                        "Foldery porządkują kolekcje i mają własne kolory. Dotknij Zaznacz (albo przytrzymaj zestaw → Zaznacz), wybierz zestawy lub foldery albo Wszystkie, i przenieś lub usuń je naraz. Przeniesienie zaznaczonych folderów przenosi wszystkie ich zestawy, czyli łączy foldery. Wyszukiwanie znajduje zestawy po nazwie. Przytrzymaj zestaw, aby zobaczyć wszystkie opcje.")),
             InfoTopic(id: "share", icon: "square.and.arrow.up",
                       title: t("Pronunciation, sharing & sync",
                         "Výslovnost, sdílení a synchronizace",

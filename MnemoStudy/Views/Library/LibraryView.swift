@@ -106,8 +106,8 @@ struct LibraryView: View {
             .safeAreaInset(edge: .bottom) {
                 if isEditing {
                     BulkBar(count: selection.count, lang: lang,
-                            canMove: !selectedDecks.isEmpty,
-                            onMove: { actions.move(selectedDecks) },
+                            canMove: !decksToMove.isEmpty,
+                            onMove: { actions.move(decksToMove) },
                             onDelete: { confirmBulkDelete = true })
                 }
             }
@@ -131,7 +131,15 @@ struct LibraryView: View {
             .onChange(of: editMode) { mode in
                 if !mode.isEditing { selection.removeAll() }
             }
+            .onChange(of: router.moving == nil) { closed in
+                if closed && isEditing { withAnimation { editMode = .inactive } }
+            }
         }
+    }
+
+    private func beginSelecting(_ id: UUID) {
+        withAnimation { editMode = .active }
+        selection = [id]
     }
 
     // MARK: List
@@ -255,7 +263,7 @@ struct LibraryView: View {
         DeckRow(deck: deck, lang: lang, showFolder: showFolder, isEditing: isEditing,
                 onOpen: { actions.open(deck) },
                 onOpenTemp: { actions.open($0) })
-            .contextMenu { DeckMenu(deck: deck, actions: actions, lang: lang) }
+            .contextMenu { DeckMenu(deck: deck, actions: actions, lang: lang, onSelect: { beginSelecting(deck.id) }) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) { router.deckToDelete = deck } label: {
                     Label(lang.libraryDelete, systemImage: "trash")
@@ -279,6 +287,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func folderMenu(_ folder: DeckFolder) -> some View {
         Button { path.append(folder.id) } label: { Label(lang.folderOpen, systemImage: "folder") }
+        Button { beginSelecting(folder.id) } label: { Label(lang.librarySelect, systemImage: "checkmark.circle") }
         Button { actions.newDeck(in: folder.id) } label: { Label(lang.folderAddDeck, systemImage: "plus") }
         Button { router.folderToRename = folder } label: { Label(lang.libraryRename, systemImage: "pencil") }
         Button(role: .destructive) { router.folderToDelete = folder } label: {
@@ -292,10 +301,19 @@ struct LibraryView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigationBarLeading) {
             if !isEmpty {
-                Button(isEditing ? lang.libraryDone : lang.libraryEdit) {
-                    withAnimation { editMode = isEditing ? .inactive : .active }
+                HStack(spacing: 14) {
+                    Button(isEditing ? lang.libraryDone : lang.librarySelect) {
+                        withAnimation { editMode = isEditing ? .inactive : .active }
+                    }
+                    .font(.system(size: 17, weight: isEditing ? .semibold : .regular, design: .rounded))
+                    if isEditing {
+                        let all = !visibleIDs.isEmpty && visibleIDs.isSubset(of: selection)
+                        Button(all ? lang.libraryDeselectAll : lang.librarySelectAll) {
+                            selection = all ? [] : visibleIDs
+                        }
+                        .font(.system(size: 17, design: .rounded))
+                    }
                 }
-                .font(.system(size: 17, weight: isEditing ? .semibold : .regular, design: .rounded))
                 .foregroundStyle(Color.mnemoGreenBright)
             }
         }
@@ -321,6 +339,16 @@ struct LibraryView: View {
     }
     private var selectedDecks: Set<UUID> {
         Set(selection.filter { id in library.decks.contains { $0.id == id } })
+    }
+    /// Everything the list currently shows — what "Select all" selects.
+    private var visibleIDs: Set<UUID> {
+        searchText.isEmpty ? Set(library.folders.map { $0.id } + unfiled.map { $0.id })
+                           : Set(searchHits.map { $0.id })
+    }
+    /// Selected decks plus every deck inside a selected folder: moving a
+    /// folder's selection merges its decks into the target.
+    private var decksToMove: Set<UUID> {
+        selectedDecks.union(library.decks.filter { d in d.folderID.map(selectedFolders.contains) ?? false }.map { $0.id })
     }
     private var selectedFolders: Set<UUID> {
         Set(selection.filter { id in library.folders.contains { $0.id == id } })
@@ -405,7 +433,12 @@ struct FolderDetailView: View {
                                 DeckRow(deck: deck, lang: lang, showFolder: false, isEditing: isEditing,
                                         onOpen: { actions.open(deck) },
                                         onOpenTemp: { actions.open($0) })
-                                    .contextMenu { DeckMenu(deck: deck, actions: actions, lang: lang) }
+                                    .contextMenu {
+                                        DeckMenu(deck: deck, actions: actions, lang: lang, onSelect: {
+                                            withAnimation { editMode = .active }
+                                            selection = [deck.id]
+                                        })
+                                    }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         Button(role: .destructive) { router.deckToDelete = deck } label: {
                                             Label(lang.libraryDelete, systemImage: "trash")
@@ -437,10 +470,19 @@ struct FolderDetailView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        if isEditing {
+                            let ids = Set(decks.map { $0.id })
+                            let all = !ids.isEmpty && ids.isSubset(of: selection)
+                            Button(all ? lang.libraryDeselectAll : lang.librarySelectAll) {
+                                selection = all ? [] : ids
+                            }
+                            .foregroundStyle(Color.mnemoGreenBright)
+                        }
                         if !decks.isEmpty {
-                            Button(isEditing ? lang.libraryDone : lang.libraryEdit) {
+                            Button(isEditing ? lang.libraryDone : lang.librarySelect) {
                                 withAnimation { editMode = isEditing ? .inactive : .active }
                             }
+                            .fontWeight(isEditing ? .semibold : .regular)
                             .foregroundStyle(Color.mnemoGreenBright)
                         }
                         Menu {
@@ -484,6 +526,9 @@ struct FolderDetailView: View {
         }
         .onChange(of: editMode) { mode in
             if !mode.isEditing { selection.removeAll() }
+        }
+        .onChange(of: router.moving == nil) { closed in
+            if closed && isEditing { withAnimation { editMode = .inactive } }
         }
     }
 
@@ -641,9 +686,13 @@ struct DeckMenu: View {
     var deck: Deck
     var actions: LibraryActions
     var lang: AppLanguage
+    var onSelect: (() -> Void)? = nil
 
     var body: some View {
         Button { actions.open(deck) } label: { Label(lang.libraryStudy, systemImage: "play.fill") }
+        if let onSelect {
+            Button(action: onSelect) { Label(lang.librarySelect, systemImage: "checkmark.circle") }
+        }
         Button { actions.router.editingCardsDeck = deck } label: {
             Label(lang.libraryEditCards, systemImage: "square.and.pencil")
         }

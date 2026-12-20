@@ -84,16 +84,25 @@ struct SettingsView: View {
 
                         // Language
                         settingsCard {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Label(lang.settingsLanguage, systemImage: "globe")
+                            HStack(spacing: 12) {
+                                Image(systemName: "globe").foregroundStyle(Color.mnemoGold)
+                                Text(lang.settingsLanguage)
                                     .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
-                                Picker(lang.settingsLanguage, selection: $settings.settings.language) {
-                                    ForEach(AppLanguage.allCases) { l in
-                                        Text(l.displayName).tag(l)
+                                Spacer()
+                                Menu {
+                                    Picker(lang.settingsLanguage, selection: $settings.settings.language) {
+                                        ForEach(AppLanguage.allCases) { l in
+                                            Text(l.displayName).tag(l)
+                                        }
                                     }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(lang.displayName)
+                                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.mnemoGold)
                                 }
-                                .pickerStyle(.menu)
-                                .tint(Color.mnemoGold)
                             }
                         }
 
