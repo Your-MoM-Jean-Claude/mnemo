@@ -4,6 +4,7 @@ struct StudyView: View {
     @EnvironmentObject var library: LibraryViewModel
     @EnvironmentObject var settings: SettingsViewModel
     @Environment(\.dismiss) var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     var deck: Deck
     var config: StudyConfig
@@ -25,12 +26,14 @@ struct StudyView: View {
     var lang: AppLanguage { settings.language }
 
     init(deck: Deck, config: StudyConfig, srsEnabled: Bool = false,
-         cardStats: [UUID: CardStats] = [:], reviewOrigins: [UUID: UUID]? = nil) {
+         cardStats: [UUID: CardStats] = [:], reviewOrigins: [UUID: UUID]? = nil,
+         newCardLimit: Int? = nil) {
         self.deck          = deck
         self.config        = config
         self.reviewOrigins = reviewOrigins
         _vm = StateObject(wrappedValue: StudyViewModel(deck: deck, config: config,
-                                                       srsEnabled: srsEnabled, cardStats: cardStats))
+                                                       srsEnabled: srsEnabled, cardStats: cardStats,
+                                                       newCardLimit: newCardLimit))
     }
 
     private func save(_ result: SessionResult) {
@@ -106,9 +109,21 @@ struct StudyView: View {
                                 questionText: vm.currentFront,
                                 correctText: vm.currentBack,
                                 userAnswer: lastUserAnswer,
-                                lang: lang)
+                                lang: lang,
+                                accentSlip: vm.lastAnswerAccentSlip,
+                                typo: vm.lastAnswerTypo,
+                                note: vm.currentNote)
                             .allowsHitTesting(false)
                         }
+                    }
+                } else if !vm.isSessionFinished {
+                    // Belt-and-braces: the queue no longer hands back nil while
+                    // cards remain, but if it ever did the session must still
+                    // offer a way out rather than render a blank screen.
+                    VStack(spacing: 20) {
+                        ProgressView().tint(Color.mnemoGreen)
+                        PrimaryButton(title: lang.studyFinish) { vm.finishNow() }
+                            .padding(.horizontal, 32)
                     }
                 }
 
@@ -116,10 +131,18 @@ struct StudyView: View {
             }
         }
         .onChange(of: vm.isSessionFinished) { finished in
-            if finished {
-                finalResult = vm.buildResult()
-                showResults = true
+            guard finished else { return }
+            // Record the session as soon as it ends. This used to happen in the
+            // results screen's onDisappear — which also fires when the results
+            // screen presents something on top of itself, so "Study again" saved
+            // and dismissed the run the user had just started.
+            let result = vm.buildResult()
+            finalResult = result
+            if !sessionSaved {
+                save(result)
+                sessionSaved = true
             }
+            showResults = true
         }
         .onChange(of: typingInput) { newValue in
             // While feedback is shown, a keystroke on the keyboard (which the
@@ -133,20 +156,31 @@ struct StudyView: View {
         .onAppear {
             if config.mode == .typing { inputFocused = true }
         }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { vm.resume() } else { vm.pause() }
+        }
         .onDisappear {
-            // save wrong answers even if user exits early (taps X)
-            if !sessionSaved && !vm.wrongCardIDs.isEmpty {
+            // Record a partial session when the user exits early (taps X).
+            if !sessionSaved && vm.hasAnswers {
                 save(vm.buildResult())
             }
         }
         .fullScreenCover(isPresented: $showResults) {
             if let result = finalResult {
-                ResultsView(result: result, deckName: deck.name, deck: deck, config: config)
-                    .onDisappear {
-                        save(result)
-                        sessionSaved = true
-                        dismiss()
-                    }
+                ResultsView(result: result, deckName: deck.name,
+                            onStudyAgain: {
+                                // Replay in place instead of stacking another
+                                // StudyView on top of the results screen.
+                                showResults  = false
+                                sessionSaved = false
+                                finalResult  = nil
+                                vm.restart()
+                                if config.mode == .typing { inputFocused = true }
+                            },
+                            onDone: {
+                                showResults = false
+                                dismiss()
+                            })
             }
         }
     }
@@ -234,6 +268,12 @@ struct StudyView: View {
                 }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
 
+                if !vm.currentNote.isEmpty {
+                    NoteText(note: vm.currentNote)
+                        .padding(.horizontal, 32)
+                        .transition(.opacity)
+                }
+
                 HStack(spacing: 16) {
                     Button {
                         vm.submitShow(knows: false)
@@ -307,6 +347,12 @@ struct StudyView: View {
                 }
             }
             .padding(.horizontal, 32)
+
+            if vm.showResult && !vm.currentNote.isEmpty {
+                NoteText(note: vm.currentNote)
+                    .padding(.horizontal, 32)
+                    .transition(.opacity)
+            }
         }
     }
 

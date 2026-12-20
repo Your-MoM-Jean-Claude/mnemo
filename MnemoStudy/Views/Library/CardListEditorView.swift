@@ -37,6 +37,9 @@ struct CardListEditorView: View {
                                 TextField(lang.editorBack, text: $card.back)
                                     .font(.body)
                                     .foregroundStyle(Color.mnemoGold)
+                                TextField(lang.editorNote, text: $card.note, axis: .vertical)
+                                    .font(.callout.italic())
+                                    .foregroundStyle(Color.mnemoTextDim)
                             }
                             .padding(.vertical, 4)
                             .listRowBackground(Color.mnemoSurface)
@@ -93,6 +96,7 @@ struct CardListEditorView: View {
             var c = card
             c.front = c.front.trimmingCharacters(in: .whitespaces)
             c.back  = c.back.trimmingCharacters(in: .whitespaces)
+            c.note  = c.note.trimmingCharacters(in: .whitespacesAndNewlines)
             return c
         }
         library.updateDeck(updated)

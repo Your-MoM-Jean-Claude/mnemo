@@ -6,8 +6,11 @@ struct DeckEditorView: View {
     @Environment(\.dismiss) var dismiss
 
     var deck: Deck?
+    /// Folder a new deck is created in (ignored when editing).
+    var folderID: UUID? = nil
 
     @State private var name: String = ""
+    @State private var targetFolder: UUID?
     @State private var text: String = ""
     @State private var parseError: String?
 
@@ -37,6 +40,26 @@ struct DeckEditorView: View {
                                 .foregroundStyle(.white)
                         }
                         .padding(.horizontal, 16)
+
+                        // Folder (new decks only — existing ones move via swipe / menu)
+                        if isNew && !library.folders.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(lang.editorFolder)
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Picker(lang.editorFolder, selection: $targetFolder) {
+                                    Text(lang.moveNoFolder).tag(UUID?.none)
+                                    ForEach(library.folders) { f in
+                                        Text(f.name).tag(UUID?.some(f.id))
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(Color.mnemoGreenBright)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.vertical, 6)
+                                .background(Color.mnemoSurface, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                            .padding(.horizontal, 16)
+                        }
 
                         // Format hint card
                         VStack(alignment: .leading, spacing: 8) {
@@ -108,6 +131,8 @@ struct DeckEditorView: View {
             if let d = deck {
                 name = d.name
                 text = FileParser.export(deck: d)
+            } else {
+                targetFolder = folderID
             }
         }
     }
@@ -121,9 +146,9 @@ struct DeckEditorView: View {
                 existing.cards = cards
                 library.updateDeck(existing)
             } else {
-                let d = Deck(name: n, cards: cards)
-                library.decks.append(d)
-                library.save()
+                // Through the view model, so the name is clamped and the deck
+                // lands in the chosen folder with a proper sort order.
+                library.addDeck(name: n, folderID: targetFolder, cards: cards)
             }
             dismiss()
         } catch {

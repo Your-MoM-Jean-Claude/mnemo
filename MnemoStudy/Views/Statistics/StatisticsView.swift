@@ -6,10 +6,11 @@ struct StatisticsView: View {
 
     @State private var showAccuracyDetail  = false
     @State private var showSessionsDetail  = false
+    @State private var memory = MemoryStats()
 
     var lang: AppLanguage { settings.language }
 
-    private let dateFormatter: DateFormatter = {
+    private static let dayFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .none; return f
     }()
 
@@ -136,8 +137,11 @@ struct StatisticsView: View {
                             WeeklyChart()
                                 .padding(.horizontal)
 
+                            if memory.totalAnswers > 0 { memoryCard }
+
                         }
                         .padding(.top, 16).padding(.bottom, 32)
+                        .task { memory = MemoryStats(events: ReviewLog.shared.load()) }
                     }
                 }
             }
@@ -180,7 +184,7 @@ struct StatisticsView: View {
     }
 
     private func groupedSessions() -> [(String, [SessionRecord])] {
-        let fmt = DateFormatter(); fmt.dateStyle = .medium
+        let fmt = StatisticsView.dayFormatter
         let all = library.allSessions
         var groups: [(String, [SessionRecord])] = []
         var seen: [String: Int] = [:]
@@ -197,25 +201,16 @@ struct StatisticsView: View {
 
 struct WeeklyChart: View {
     @EnvironmentObject var library: LibraryViewModel
+    @EnvironmentObject var settings: SettingsViewModel
 
-    private var counts: [Int] {
-        let cal = Calendar.current
-        let fmt = DateFormatter(); fmt.dateFormat = "yyyy-MM-dd"
-        var dict: [String: Int] = [:]
-        for s in library.deckStats.values {
-            for r in s.sessions { dict[fmt.string(from: r.date), default: 0] += 1 }
-        }
-        return (0..<7).map { offset in
-            let day = cal.date(byAdding: .day, value: -(6 - offset), to: Date()) ?? Date()
-            return dict[fmt.string(from: day)] ?? 0
-        }
-    }
+    // Reads the per-day rollup instead of walking every session on each render.
+    private var counts: [Int] { library.weeklyCounts }
 
     private var maxCount: Int { counts.max() ?? 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Last 7 days").font(.caption).foregroundStyle(.secondary)
+            Text(settings.language.statsLast7Days).font(.caption).foregroundStyle(.secondary)
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(0..<7, id: \.self) { i in
                     let h = maxCount > 0 ? Double(counts[i]) / Double(maxCount) : 0
@@ -227,5 +222,67 @@ struct WeeklyChart: View {
             .frame(height: 60)
         }
         .padding(14).glassCard()
+    }
+}
+
+
+// MARK: - Memory (from the review log)
+
+extension StatisticsView {
+    @ViewBuilder
+    var memoryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(lang.statsMemoryTitle, systemImage: "brain.head.profile")
+                .font(.subheadline).fontWeight(.semibold).foregroundStyle(.white)
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(memory.retention30.map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.mnemoGreenBright)
+                Text(lang.statsRetention(reviews: memory.reviews30))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if memory.reviews30 == 0 {
+                Text(lang.statsRetentionEmpty)
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            if memory.buckets.contains(where: { $0.reviews > 0 }) {
+                Text(lang.statsByInterval)
+                    .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                ForEach(memory.buckets.filter { $0.reviews > 0 }, id: \.label) { b in
+                    HStack(spacing: 10) {
+                        Text("\(b.label) \(lang.statsDaysShort)")
+                            .font(.caption).foregroundStyle(.white).frame(width: 70, alignment: .leading)
+                        ProgressBar(progress: b.rate, color: .mnemoGreen, height: 6)
+                        Text("\(Int((b.rate * 100).rounded())) % · \(b.reviews)")
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            .frame(width: 80, alignment: .trailing)
+                    }
+                }
+            }
+
+            if !memory.topMissed.isEmpty {
+                Text(lang.statsTopMissed)
+                    .font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                ForEach(memory.topMissed, id: \.front) { m in
+                    HStack {
+                        Text(m.front).foregroundStyle(.white).lineLimit(1)
+                        Spacer()
+                        Text("\(m.count)×").foregroundStyle(.orange).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                }
+            }
+
+            Text(lang.statsAnswersLogged(memory.totalAnswers))
+                .font(.caption2).foregroundStyle(.secondary)
+                .padding(.top, 2)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard()
+        .padding(.horizontal)
     }
 }
